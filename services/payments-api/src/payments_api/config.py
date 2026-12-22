@@ -7,3 +7,4 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="PAYMENTS_")
 
     database_url: str  # e.g. postgresql://payments:***@localhost:55432/payments
+    nats_url: str = "nats://127.0.0.1:54222"

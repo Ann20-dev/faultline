@@ -29,7 +29,8 @@ reset: ## Stop and DELETE local data
 	docker compose down -v
 
 test: up ## Run all tests against the local stack
-	PAYMENTS_DATABASE_URL=postgresql://payments:$(PAYMENTS_DB_PASSWORD)@127.0.0.1:55432/payments \
+	@# '@' hides the command: it contains a password. Never echo secrets into logs.
+	@PAYMENTS_DATABASE_URL="postgresql://payments:$${PAYMENTS_DB_PASSWORD}@127.0.0.1:55432/payments" \
 	  $(UV) run pytest -q services
 
 lint: ## Lint and format-check
