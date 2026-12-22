@@ -1,0 +1,16 @@
+# Keep the build context small and free of secrets.
+.git
+.env
+.env.*
+.venv
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+**/tests
+tests
+docs
+deploy
+infra
+gameday
+scripts
+*.md

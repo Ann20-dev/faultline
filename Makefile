@@ -6,7 +6,9 @@ UV ?= $(shell command -v uv || echo $(HOME)/.local/bin/uv)
 # start with '@' so make never echoes them into logs.
 LOAD_ENV := set -a && . ./.env && set +a
 
-.PHONY: help env up down reset test lint fmt
+APPS := payments-api payments-relay payments-processor ledger-worker ledger-relay provider-sim reconciler
+
+.PHONY: help env build up infra down reset logs test demo lint fmt
 
 help: ## Show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -14,8 +16,18 @@ help: ## Show targets
 env: ## Create/complete .env with random local secrets (never committed)
 	@./scripts/ensure-env.sh
 
-up: env ## Start the local stack
+build: ## Build all service images
+	docker compose build
+
+up: env build ## Start the whole stack
 	docker compose up -d --wait
+
+infra: env ## Start only Postgres + NATS (and stop the apps, so tests own the data)
+	docker compose stop $(APPS)
+	docker compose up -d --wait postgres nats
+
+logs: ## Follow app logs
+	docker compose logs -f --tail=20 $(APPS)
 
 down: ## Stop the local stack (keeps data)
 	docker compose down
@@ -23,7 +35,7 @@ down: ## Stop the local stack (keeps data)
 reset: ## Stop and DELETE local data
 	docker compose down -v
 
-test: up ## Run all tests against the local stack
+test: infra ## Run all tests (stops the apps: tests and stack share the databases)
 	@$(LOAD_ENV) && \
 	PAYMENTS_DATABASE_URL="postgresql://payments:$${PAYMENTS_DB_PASSWORD}@127.0.0.1:55432/payments" \
 	LEDGER_DATABASE_URL="postgresql://ledger:$${LEDGER_DB_PASSWORD}@127.0.0.1:55432/ledger" \
@@ -31,6 +43,11 @@ test: up ## Run all tests against the local stack
 	RECONCILER_PAYMENTS_DATABASE_URL="postgresql://reconciler:$${RECONCILER_DB_PASSWORD}@127.0.0.1:55432/payments" \
 	RECONCILER_LEDGER_DATABASE_URL="postgresql://reconciler:$${RECONCILER_DB_PASSWORD}@127.0.0.1:55432/ledger" \
 	  $(UV) run pytest -q services tests
+
+demo: up ## Send real payments through the running stack, with provider chaos
+	@$(LOAD_ENV) && \
+	LEDGER_DATABASE_URL="postgresql://ledger:$${LEDGER_DB_PASSWORD}@127.0.0.1:55432/ledger" \
+	  $(UV) run python scripts/demo.py
 
 lint: ## Lint and format-check
 	$(UV) run ruff check .

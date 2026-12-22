@@ -11,8 +11,8 @@ import time
 from contextlib import asynccontextmanager
 
 import httpx
-from fastapi import FastAPI
-from prometheus_client import Gauge, Histogram, make_asgi_app
+from fastapi import FastAPI, Response
+from prometheus_client import CONTENT_TYPE_LATEST, Gauge, Histogram, generate_latest
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from faultline_common.db import create_pool
@@ -98,7 +98,12 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="reconciler", lifespan=lifespan)
-app.mount("/metrics", make_asgi_app())
+
+
+@app.get("/metrics")
+async def metrics():
+    """Prometheus text format. A plain route (no redirect to /metrics/)."""
+    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 
 @app.get("/healthz")
