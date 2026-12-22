@@ -9,6 +9,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run make env}
       PAYMENTS_DB_PASSWORD: ${PAYMENTS_DB_PASSWORD:?run make env}
       LEDGER_DB_PASSWORD: ${LEDGER_DB_PASSWORD:?run make env}
+      RECONCILER_DB_PASSWORD: ${RECONCILER_DB_PASSWORD:?run make env}
     volumes:
       - pgdata:/var/lib/postgresql
       - ./deploy/compose/postgres-init.sh:/docker-entrypoint-initdb.d/10-init.sh:ro

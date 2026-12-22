@@ -9,6 +9,7 @@ members = [
     "ledger-worker",
     "payments-api",
     "provider-sim",
+    "reconciler",
 ]
 
 [[package]]
@@ -124,6 +125,7 @@ dependencies = [
     { name = "ledger-worker" },
     { name = "payments-api" },
     { name = "provider-sim" },
+    { name = "reconciler" },
 ]
 
 [package.dev-dependencies]
@@ -140,6 +142,7 @@ requires-dist = [
     { name = "ledger-worker", editable = "services/ledger-worker" },
     { name = "payments-api", editable = "services/payments-api" },
     { name = "provider-sim", editable = "services/provider-sim" },
+    { name = "reconciler", editable = "services/reconciler" },
 ]
 
 [package.metadata.requires-dev]
@@ -326,6 +329,15 @@ wheels = [
 ]
 
 [[package]]
+name = "prometheus-client"
+version = "0.27.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/1d/30/09679b96a81c4a2e908013d5a55fbbcfa053879bc7d921a79242a1fcefa0/prometheus_client-0.27.0.tar.gz", hash = "sha256:31d444c2b0ede36066a749b48b81cd7ef7f9243a0b3a8a13834f1dd51ffb78d0", size = 103828, upload-time = "2026-12-15T21:17:30.356Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/05/34/796475cef46aab6d8090366a4a1518d3c4c4c468eeb1623c080198499603/prometheus_client-0.27.0-py3-none-any.whl", hash = "sha256:1698cdc725dec6256cc9e7080217907ac8dd6cc7fa580eefd11af72c9db10b78", size = 68529, upload-time = "2026-12-15T21:17:29.414Z" },
+]
+
+[[package]]
 name = "provider-sim"
 version = "0.1.0"
 source = { editable = "services/provider-sim" }
@@ -465,6 +477,31 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/9b/aa/b65c3e70b820d27af50b289b2967caba80dc78e08ab5f465efa1b5315a3c/pyyaml-6.0.5-cp313-cp313-win32.whl", hash = "sha256:8f1588aac963d527bc5bf95a48066abf2271b256c13a2e11305f32baf13dfb5f", size = 141061, upload-time = "2026-12-15T00:31:58.563Z" },
     { url = "https://files.pythonhosted.org/packages/03/5e/5d53fea63184b75c8feac06df4c6ac13b63df5210fbcd1dbc73a99e4e726/pyyaml-6.0.5-cp313-cp313-win_amd64.whl", hash = "sha256:3070a496f8da53a60a49c809704bb9114f12ddada9eac7c5adabf7b41dd62230", size = 154876, upload-time = "2026-12-15T00:31:59.669Z" },
     { url = "https://files.pythonhosted.org/packages/6c/54/0b5ff5c74dba3d79a93d78d941282008c6a0ace650e6fc3ebb6d91df349f/pyyaml-6.0.5-cp313-cp313-win_arm64.whl", hash = "sha256:c9fdb09796dcf62f6f23a501abdb1a2b97d8ae5a4896b08b08b14a0452c900a0", size = 147522, upload-time = "2026-12-15T00:32:00.702Z" },
+]
+
+[[package]]
+name = "reconciler"
+version = "0.1.0"
+source = { editable = "services/reconciler" }
+dependencies = [
+    { name = "asyncpg" },
+    { name = "fastapi" },
+    { name = "faultline-common" },
+    { name = "httpx" },
+    { name = "prometheus-client" },
+    { name = "pydantic-settings" },
+    { name = "uvicorn", extra = ["standard"] },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "asyncpg", specifier = ">=0.30" },
+    { name = "fastapi", specifier = ">=0.115" },
+    { name = "faultline-common", editable = "libs/common" },
+    { name = "httpx", specifier = ">=0.28" },
+    { name = "prometheus-client", specifier = ">=0.21" },
+    { name = "pydantic-settings", specifier = ">=2.7" },
+    { name = "uvicorn", extras = ["standard"], specifier = ">=0.34" },
 ]
 
 [[package]]

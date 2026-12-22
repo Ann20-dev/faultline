@@ -28,6 +28,8 @@ test: up ## Run all tests against the local stack
 	PAYMENTS_DATABASE_URL="postgresql://payments:$${PAYMENTS_DB_PASSWORD}@127.0.0.1:55432/payments" \
 	LEDGER_DATABASE_URL="postgresql://ledger:$${LEDGER_DB_PASSWORD}@127.0.0.1:55432/ledger" \
 	PAYMENTS_PROVIDER_SECRET="$${PROVIDER_CALLBACK_SECRET}" \
+	RECONCILER_PAYMENTS_DATABASE_URL="postgresql://reconciler:$${RECONCILER_DB_PASSWORD}@127.0.0.1:55432/payments" \
+	RECONCILER_LEDGER_DATABASE_URL="postgresql://reconciler:$${RECONCILER_DB_PASSWORD}@127.0.0.1:55432/ledger" \
 	  $(UV) run pytest -q services tests
 
 lint: ## Lint and format-check
