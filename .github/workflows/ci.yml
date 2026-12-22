@@ -103,7 +103,18 @@ jobs:
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           # Immutable tag (what deployments use) + a moving 'main' tag (for humans).
+          # Retry: parallel matrix jobs push images that share base layers, and the
+          # registry can briefly answer "unknown blob" while a shared layer is still
+          # being uploaded by a sibling job. Retrying a push is safe (idempotent).
+          push() {
+            for attempt in 1 2 3 4; do
+              docker push "$1" && return 0
+              echo "push failed (attempt $attempt), retrying in $((attempt * 10))s"
+              sleep $((attempt * 10))
+            done
+            return 1
+          }
           for tag in "sha-${GITHUB_SHA::7}" main; do
             docker tag "faultline/${{ matrix.service }}:ci" "$IMAGE:$tag"
-            docker push "$IMAGE:$tag"
+            push "$IMAGE:$tag"
           done
