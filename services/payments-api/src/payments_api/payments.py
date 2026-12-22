@@ -1,7 +1,5 @@
 """Accepting a payment: the most important function in FaultLine.
 
-YOUR TASK (Phase 1, step 2). Make tests/test_accept_payment.py pass.
-
 Contract:
   accept_payment(pool, key, req) -> (status_code, response_body, replayed)
 
@@ -26,9 +24,9 @@ Tools you have:
   The outbox payload can be json.dumps(payment_body(...)); asyncpg takes
   JSON text for jsonb columns if you write the placeholder as $1::jsonb.
 
-Ask me for a hint any time. There are three, getting more specific.
 """
 
+import json
 import uuid
 
 import asyncpg
@@ -50,4 +48,48 @@ def payment_body(payment_id: uuid.UUID, req: PaymentRequest, status: str = "ACCE
 async def accept_payment(
     pool: asyncpg.Pool, key: str, req: PaymentRequest
 ) -> tuple[int, dict, bool]:
-    raise NotImplementedError("Your turn! See the docstring at the top of this file.")
+    payment_id = uuid.uuid4()
+    request_hash = req.fingerprint()
+
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            # 1. Try to claim the key. The UNIQUE constraint decides who wins;
+            #    losers wait for the winner to commit, then get no row back.
+            row = await conn.fetchrow(
+                """
+                INSERT INTO payments
+                    (id, idempotency_key, request_hash, payer, payee, amount_minor, currency)
+                VALUES ($1, $2, $3, $4, $5, $6, $7)
+                ON CONFLICT (idempotency_key) DO NOTHING
+                RETURNING id
+                """,
+                payment_id,
+                key,
+                request_hash,
+                req.payer,
+                req.payee,
+                req.amount_minor,
+                req.currency,
+            )
+            if row is not None:
+                # 2. We won. Write the event in the SAME transaction: both rows
+                #    commit together or neither does. That is the outbox pattern.
+                body = payment_body(payment_id, req)
+                await conn.execute(
+                    "INSERT INTO outbox (id, aggregate_id, subject, payload)"
+                    " VALUES ($1, $2, 'payments.accepted', $3::jsonb)",
+                    uuid.uuid4(),
+                    payment_id,
+                    json.dumps(body),
+                )
+                return 202, body, False  # leaving the block commits
+
+        # 3. Someone else owns this key. Their row is committed (we waited for it).
+        existing = await conn.fetchrow(
+            "SELECT id, request_hash FROM payments WHERE idempotency_key = $1", key
+        )
+
+    if existing["request_hash"] != request_hash:
+        return 409, {"error": "Idempotency-Key was already used with a different request"}, False
+    # Same request: replay the original response. Use the STORED id, not our unused new one.
+    return 202, payment_body(existing["id"], req), True
