@@ -3,11 +3,12 @@ name = "faultline"
 version = "0.1.0"
 description = "Simulated mobile-money platform that proves its own reliability"
 requires-python = ">=3.13,<3.14"
-dependencies = ["payments-api", "ledger-worker"]
+dependencies = ["payments-api", "ledger-worker", "provider-sim"]
 
 [tool.uv.sources]
 payments-api = { workspace = true }
 ledger-worker = { workspace = true }
+provider-sim = { workspace = true }
 
 [tool.uv.workspace]
 members = ["services/*", "libs/*"]
@@ -37,4 +38,8 @@ asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
 
 [tool.ruff.lint.isort]
-known-first-party = ["payments_api", "ledger_worker", "faultline_common"]
+known-first-party = ["payments_api", "ledger_worker", "provider_sim", "faultline_common"]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests use obviously fake secrets on purpose (S105/S106).
+"**/tests/**" = ["S105", "S106"]

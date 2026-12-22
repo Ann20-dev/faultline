@@ -8,6 +8,7 @@ members = [
     "faultline-common",
     "ledger-worker",
     "payments-api",
+    "provider-sim",
 ]
 
 [[package]]
@@ -122,6 +123,7 @@ source = { virtual = "." }
 dependencies = [
     { name = "ledger-worker" },
     { name = "payments-api" },
+    { name = "provider-sim" },
 ]
 
 [package.dev-dependencies]
@@ -137,6 +139,7 @@ dev = [
 requires-dist = [
     { name = "ledger-worker", editable = "services/ledger-worker" },
     { name = "payments-api", editable = "services/payments-api" },
+    { name = "provider-sim", editable = "services/provider-sim" },
 ]
 
 [package.metadata.requires-dev]
@@ -296,6 +299,7 @@ dependencies = [
     { name = "asyncpg" },
     { name = "fastapi" },
     { name = "faultline-common" },
+    { name = "httpx" },
     { name = "nats-py" },
     { name = "pydantic-settings" },
     { name = "uvicorn", extra = ["standard"] },
@@ -306,6 +310,7 @@ requires-dist = [
     { name = "asyncpg", specifier = ">=0.30" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "faultline-common", editable = "libs/common" },
+    { name = "httpx", specifier = ">=0.28" },
     { name = "nats-py", specifier = ">=2.9" },
     { name = "pydantic-settings", specifier = ">=2.7" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.34" },
@@ -318,6 +323,25 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/bf/db/7fc19e6f2dc92a966727031389fc2e08b558f0f25eb7403c1119ad4713cd/pluggy-1.7.0.tar.gz", hash = "sha256:d1eaa46ebb595891b860ab086b4d09c8588af65ebd4361b8e8f4bb8920b90ba8", size = 123304, upload-time = "2026-10-15T09:50:58.343Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/40/9e/2b38731e0fc536806f16490e1a12d7f0dc2a1235aa8cc07bcc75416a7daa/pluggy-1.7.0-py3-none-any.whl", hash = "sha256:7dd7b0d8832ba3cb632c306926ded123429211b83641b35dc5c41ad2d34f9bec", size = 27082, upload-time = "2026-10-15T09:50:56.808Z" },
+]
+
+[[package]]
+name = "provider-sim"
+version = "0.1.0"
+source = { editable = "services/provider-sim" }
+dependencies = [
+    { name = "fastapi" },
+    { name = "faultline-common" },
+    { name = "httpx" },
+    { name = "uvicorn", extra = ["standard"] },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "fastapi", specifier = ">=0.115" },
+    { name = "faultline-common", editable = "libs/common" },
+    { name = "httpx", specifier = ">=0.28" },
+    { name = "uvicorn", extras = ["standard"], specifier = ">=0.34" },
 ]
 
 [[package]]

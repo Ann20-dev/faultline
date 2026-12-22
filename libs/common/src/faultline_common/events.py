@@ -1,4 +1,4 @@
-"""The PAYMENTS JetStream stream: one definition, used by producers and consumers."""
+"""The PAYMENTS JetStream stream and its subjects: one definition for everyone."""
 
 from nats.js import JetStreamContext
 from nats.js.api import StorageType, StreamConfig
@@ -7,7 +7,13 @@ from nats.js.errors import BadRequestError
 STREAM = "PAYMENTS"
 DUPLICATE_WINDOW_S = 600  # 10 min: longer than any realistic relay restart
 
-SUBJECT_ACCEPTED = "payments.accepted"
+# Published by payments-api
+SUBJECT_ACCEPTED = "payments.accepted"  # customer asked to pay; ledger should reserve
+SUBJECT_SETTLED = "payments.settled"  # provider confirmed; ledger should pay the payee
+SUBJECT_FAILED = "payments.failed"  # provider declined; ledger should refund the payer
+# Published by ledger-worker
+SUBJECT_RESERVED = "payments.reserved"  # money is held in suspense; go charge the provider
+SUBJECT_REJECTED = "payments.rejected"  # not enough money; payment fails
 
 
 async def ensure_stream(js: JetStreamContext) -> None:

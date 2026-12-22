@@ -1,9 +1,4 @@
-"""NATS plumbing: pull events from JetStream, apply them, then ack.
-
-Order matters: COMMIT to the database first, ack to NATS second.
-  * Crash after commit, before ack -> NATS redelivers -> inbox says DUPLICATE -> ack. Safe.
-  * Ack first, crash before commit -> event gone, payment never reserved. LOST.
-So we ack only after the work is durable.
+"""ledger-worker process: consume payment events and post them to the ledger.
 
 Run it:  python -m ledger_worker.worker
 """
@@ -13,63 +8,45 @@ import json
 import logging
 import uuid
 
+import asyncpg
 import nats
-import nats.errors
-from nats.js import JetStreamContext
-from nats.js.api import AckPolicy, ConsumerConfig
-from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from faultline_common.consumer import durable_pull, run_consumer
 from faultline_common.db import create_pool, migrate
-from faultline_common.events import STREAM, SUBJECT_ACCEPTED, ensure_stream
-from ledger_worker.ledger import handle_payment_accepted
+from faultline_common.events import (
+    SUBJECT_ACCEPTED,
+    SUBJECT_FAILED,
+    SUBJECT_SETTLED,
+    ensure_stream,
+)
+from ledger_worker.config import Settings
+from ledger_worker.ledger import (
+    handle_payment_accepted,
+    handle_payment_failed,
+    handle_payment_settled,
+)
 
 log = logging.getLogger("ledger-worker")
 
-DURABLE = "ledger-worker"  # durable = NATS remembers our position across restarts
-MAX_DELIVER = 10  # after 10 failed attempts, stop retrying (a "poison" message)
+DURABLE = "ledger-worker"
+SUBJECTS = [SUBJECT_ACCEPTED, SUBJECT_SETTLED, SUBJECT_FAILED]
+
+HANDLERS = {
+    SUBJECT_ACCEPTED: handle_payment_accepted,
+    SUBJECT_SETTLED: handle_payment_settled,
+    SUBJECT_FAILED: handle_payment_failed,
+}
 
 
-class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="LEDGER_")
-    database_url: str
-    nats_url: str = "nats://127.0.0.1:54222"
+def make_handler(pool: asyncpg.Pool):
+    async def handle(subject: str, event_id: uuid.UUID, event: dict) -> str:
+        return await HANDLERS[subject](pool, event_id, event)
+
+    return handle
 
 
-async def subscribe(js: JetStreamContext):
-    return await js.pull_subscribe(
-        SUBJECT_ACCEPTED,
-        durable=DURABLE,
-        stream=STREAM,
-        config=ConsumerConfig(
-            ack_policy=AckPolicy.EXPLICIT,  # we decide when a message is done
-            ack_wait=30,  # no ack within 30 s -> NATS redelivers
-            max_deliver=MAX_DELIVER,
-        ),
-    )
-
-
-async def process_batch(sub, pool, batch: int = 50, wait_s: float = 1.0) -> int:
-    """Fetch and handle up to `batch` messages. Returns how many were acked."""
-    try:
-        msgs = await sub.fetch(batch, timeout=wait_s)
-    except nats.errors.TimeoutError:
-        return 0  # nothing to do
-    acked = 0
-    for msg in msgs:
-        try:
-            event_id = uuid.UUID(msg.headers["Nats-Msg-Id"])
-            outcome = await handle_payment_accepted(pool, event_id, json.loads(msg.data))
-        except Exception as exc:
-            # Don't ack: NATS will redeliver after ack_wait. nak() asks for it sooner.
-            log.warning(json.dumps({"event": "ledger.error", "error": repr(exc)}))
-            await msg.nak(delay=1)
-            continue
-        await msg.ack()
-        acked += 1
-        log.info(
-            json.dumps({"event": "ledger.handled", "event_id": str(event_id), "outcome": outcome})
-        )
-    return acked
+async def subscribe(js):
+    return await durable_pull(js, DURABLE, SUBJECTS)
 
 
 async def main() -> None:
@@ -82,12 +59,7 @@ async def main() -> None:
     await ensure_stream(js)
     sub = await subscribe(js)
     log.info(json.dumps({"event": "ledger.started"}))
-    while True:
-        try:
-            await process_batch(sub, pool)
-        except Exception as exc:  # NATS reconnecting etc.: keep going
-            log.warning(json.dumps({"event": "ledger.loop_error", "error": repr(exc)}))
-            await asyncio.sleep(1)
+    await run_consumer(sub, make_handler(pool), log)
 
 
 if __name__ == "__main__":

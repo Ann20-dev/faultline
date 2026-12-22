@@ -18,6 +18,6 @@ async def ledger_pool():
 @pytest.fixture
 async def ledger(ledger_pool):
     """Empty ledger (system accounts kept). TRUNCATE skips the append-only row trigger."""
-    await ledger_pool.execute("TRUNCATE entries, ledger_transactions, processed_events")
+    await ledger_pool.execute("TRUNCATE entries, ledger_transactions, processed_events, outbox")
     await ledger_pool.execute("DELETE FROM accounts WHERE kind <> 'SYSTEM'")
     return ledger_pool

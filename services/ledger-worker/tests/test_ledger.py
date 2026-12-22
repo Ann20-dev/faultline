@@ -6,12 +6,25 @@ import uuid
 import asyncpg
 import pytest
 
-from ledger_worker.ledger import SUSPENSE, Outcome, fund_wallet, handle_payment_accepted
+from ledger_worker.ledger import (
+    SUSPENSE,
+    Outcome,
+    fund_wallet,
+    handle_payment_accepted,
+    handle_payment_failed,
+    handle_payment_settled,
+)
 
 
 def accepted(payer="wallet:alice", amount=500) -> dict:
-    return {"payment_id": str(uuid.uuid4()), "payer": payer, "payee": "wallet:duka",
-            "amount_minor": amount, "currency": "KES", "status": "ACCEPTED"}  # fmt: skip
+    return {
+        "payment_id": str(uuid.uuid4()),
+        "payer": payer,
+        "payee": "wallet:duka",
+        "amount_minor": amount,
+        "currency": "KES",
+        "status": "ACCEPTED",
+    }
 
 
 async def bal(pool, account) -> int:
@@ -103,3 +116,62 @@ async def test_entries_are_append_only(ledger):
         await ledger.execute("UPDATE entries SET amount_minor = 1")
     with pytest.raises(asyncpg.InsufficientPrivilegeError, match="append-only"):
         await ledger.execute("DELETE FROM entries")
+
+
+# --- settle / reverse -----------------------------------------------------------------
+
+
+async def reserved_payment(ledger, amount=500) -> dict:
+    await fund_wallet(ledger, "wallet:alice", 1_000)
+    event = accepted(amount=amount)
+    assert await handle_payment_accepted(ledger, uuid.uuid4(), event) == Outcome.RESERVED
+    return event
+
+
+async def test_settle_pays_the_payee(ledger):
+    event = await reserved_payment(ledger)
+
+    assert await handle_payment_settled(ledger, uuid.uuid4(), event) == Outcome.SETTLED
+    assert await bal(ledger, "wallet:duka") == 500
+    assert await bal(ledger, SUSPENSE) == 0  # nothing left in flight
+    assert await total(ledger) == 0
+
+
+async def test_duplicate_settlement_pays_once(ledger):
+    """Duplicate provider callbacks -> two settled events with different ids."""
+    event = await reserved_payment(ledger)
+    await handle_payment_settled(ledger, uuid.uuid4(), event)
+
+    assert await handle_payment_settled(ledger, uuid.uuid4(), event) == Outcome.DUPLICATE_STEP
+    assert await bal(ledger, "wallet:duka") == 500
+
+
+async def test_failure_refunds_the_payer(ledger):
+    event = await reserved_payment(ledger)
+
+    assert await handle_payment_failed(ledger, uuid.uuid4(), event) == Outcome.REVERSED
+    assert await bal(ledger, "wallet:alice") == 1_000  # whole again
+    assert await bal(ledger, SUSPENSE) == 0
+
+
+async def test_failure_without_reserve_moves_nothing(ledger):
+    """Insufficient funds -> nothing was reserved -> nothing to give back."""
+    outcome = await handle_payment_failed(ledger, uuid.uuid4(), accepted())
+    assert outcome == Outcome.NOTHING_TO_REVERSE
+    assert await total(ledger) == 0
+
+
+async def test_cannot_both_settle_and_reverse(ledger):
+    event = await reserved_payment(ledger)
+    await handle_payment_settled(ledger, uuid.uuid4(), event)
+
+    assert await handle_payment_failed(ledger, uuid.uuid4(), event) == Outcome.CONFLICT
+    assert await bal(ledger, "wallet:duka") == 500  # the settlement stands
+
+
+async def test_reserve_and_reject_write_outbox_events(ledger):
+    await reserved_payment(ledger, amount=500)
+    await handle_payment_accepted(ledger, uuid.uuid4(), accepted(amount=5_000))  # too much
+
+    subjects = await ledger.fetch("SELECT subject FROM outbox ORDER BY created_at")
+    assert [r["subject"] for r in subjects] == ["payments.reserved", "payments.rejected"]

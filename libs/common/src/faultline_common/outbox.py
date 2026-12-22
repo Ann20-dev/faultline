@@ -1,0 +1,85 @@
+"""Transactional outbox + relay, shared by every service that publishes events.
+
+Delivery guarantee: AT-LEAST-ONCE.
+  * An event is marked published only after JetStream acknowledged it.
+  * If we crash between the ack and our COMMIT, the event is sent again on
+    restart. JetStream drops the repeat because it has the same Nats-Msg-Id
+    (within the stream's duplicate window). Consumers ALSO dedupe, because
+    "the broker usually dedupes" is not a guarantee we bet money on.
+"""
+
+import asyncio
+import json
+import logging
+import uuid
+from collections.abc import Awaitable, Callable
+
+import asyncpg
+from nats.js import JetStreamContext
+
+# publish(subject, payload, msg_id) -> None; raises if the broker did not ack.
+Publish = Callable[[str, bytes, str], Awaitable[None]]
+
+
+async def add_event(conn: asyncpg.Connection, aggregate_id: uuid.UUID, subject: str, payload: dict):
+    """Write an event to the outbox. Call it INSIDE the transaction that made the change."""
+    await conn.execute(
+        "INSERT INTO outbox (id, aggregate_id, subject, payload) VALUES ($1, $2, $3, $4::jsonb)",
+        uuid.uuid4(),
+        aggregate_id,
+        subject,
+        json.dumps(payload),
+    )
+
+
+def jetstream_publisher(js: JetStreamContext) -> Publish:
+    async def publish(subject: str, payload: bytes, msg_id: str) -> None:
+        await js.publish(subject, payload, timeout=5, headers={"Nats-Msg-Id": msg_id})
+
+    return publish
+
+
+async def relay_once(pool: asyncpg.Pool, publish: Publish, batch_size: int = 100) -> int:
+    """Publish one batch of unpublished events. Returns how many were published.
+
+    If publish raises, the transaction rolls back and every row in the batch
+    stays unpublished, to be retried. Nothing is lost; at worst re-sent.
+    FOR UPDATE SKIP LOCKED lets several relays run without sending a row twice
+    at the same time or blocking each other.
+    """
+    async with pool.acquire() as conn, conn.transaction():
+        rows = await conn.fetch(
+            """
+            SELECT id, subject, payload::text AS payload
+            FROM outbox
+            WHERE published_at IS NULL
+            ORDER BY created_at
+            LIMIT $1
+            FOR UPDATE SKIP LOCKED
+            """,
+            batch_size,
+        )
+        for row in rows:
+            await publish(row["subject"], row["payload"].encode(), str(row["id"]))
+        if rows:
+            await conn.execute(
+                "UPDATE outbox SET published_at = now() WHERE id = ANY($1::uuid[])",
+                [r["id"] for r in rows],
+            )
+        return len(rows)
+
+
+async def run_relay(pool: asyncpg.Pool, publish: Publish, log: logging.Logger) -> None:
+    idle_sleep = 0.5
+    backoff = idle_sleep
+    while True:
+        try:
+            published = await relay_once(pool, publish)
+            backoff = idle_sleep
+            if published:
+                log.info(json.dumps({"event": "relay.published", "count": published}))
+                continue  # there may be more: go again without sleeping
+        except Exception as exc:  # broker or DB down: keep the process alive and retry
+            log.warning(json.dumps({"event": "relay.error", "error": repr(exc)}))
+            backoff = min(backoff * 2, 10)  # exponential backoff, capped
+        await asyncio.sleep(backoff)
