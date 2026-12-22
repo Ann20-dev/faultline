@@ -3,13 +3,14 @@ name = "faultline"
 version = "0.1.0"
 description = "Simulated mobile-money platform that proves its own reliability"
 requires-python = ">=3.13,<3.14"
-dependencies = ["payments-api"]
+dependencies = ["payments-api", "ledger-worker"]
 
 [tool.uv.sources]
 payments-api = { workspace = true }
+ledger-worker = { workspace = true }
 
 [tool.uv.workspace]
-members = ["services/*"]
+members = ["services/*", "libs/*"]
 
 [dependency-groups]
 dev = [
@@ -30,8 +31,10 @@ ignore = ["S101"]  # assert is fine in tests
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+# importlib mode: several tests/conftest.py files can coexist across services
+addopts = "--import-mode=importlib"
 asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
 
 [tool.ruff.lint.isort]
-known-first-party = ["payments_api"]
+known-first-party = ["payments_api", "ledger_worker", "faultline_common"]

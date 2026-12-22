@@ -5,6 +5,8 @@ requires-python = "==3.13.*"
 [manifest]
 members = [
     "faultline",
+    "faultline-common",
+    "ledger-worker",
     "payments-api",
 ]
 
@@ -118,6 +120,7 @@ name = "faultline"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
+    { name = "ledger-worker" },
     { name = "payments-api" },
 ]
 
@@ -131,7 +134,10 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "payments-api", editable = "services/payments-api" }]
+requires-dist = [
+    { name = "ledger-worker", editable = "services/ledger-worker" },
+    { name = "payments-api", editable = "services/payments-api" },
+]
 
 [package.metadata.requires-dev]
 dev = [
@@ -140,6 +146,21 @@ dev = [
     { name = "pytest", specifier = ">=8.3" },
     { name = "pytest-asyncio", specifier = ">=0.25" },
     { name = "ruff", specifier = ">=0.9" },
+]
+
+[[package]]
+name = "faultline-common"
+version = "0.1.0"
+source = { editable = "libs/common" }
+dependencies = [
+    { name = "asyncpg" },
+    { name = "nats-py" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "asyncpg", specifier = ">=0.30" },
+    { name = "nats-py", specifier = ">=2.9" },
 ]
 
 [[package]]
@@ -219,6 +240,25 @@ wheels = [
 ]
 
 [[package]]
+name = "ledger-worker"
+version = "0.1.0"
+source = { editable = "services/ledger-worker" }
+dependencies = [
+    { name = "asyncpg" },
+    { name = "faultline-common" },
+    { name = "nats-py" },
+    { name = "pydantic-settings" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "asyncpg", specifier = ">=0.30" },
+    { name = "faultline-common", editable = "libs/common" },
+    { name = "nats-py", specifier = ">=2.9" },
+    { name = "pydantic-settings", specifier = ">=2.7" },
+]
+
+[[package]]
 name = "nats-py"
 version = "2.17.0"
 source = { registry = "https://pypi.org/simple" }
@@ -255,6 +295,7 @@ source = { editable = "services/payments-api" }
 dependencies = [
     { name = "asyncpg" },
     { name = "fastapi" },
+    { name = "faultline-common" },
     { name = "nats-py" },
     { name = "pydantic-settings" },
     { name = "uvicorn", extra = ["standard"] },
@@ -264,6 +305,7 @@ dependencies = [
 requires-dist = [
     { name = "asyncpg", specifier = ">=0.30" },
     { name = "fastapi", specifier = ">=0.115" },
+    { name = "faultline-common", editable = "libs/common" },
     { name = "nats-py", specifier = ">=2.9" },
     { name = "pydantic-settings", specifier = ">=2.7" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.34" },

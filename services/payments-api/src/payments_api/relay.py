@@ -18,33 +18,15 @@ from collections.abc import Awaitable, Callable
 import asyncpg
 import nats
 from nats.js import JetStreamContext
-from nats.js.api import StorageType, StreamConfig
-from nats.js.errors import BadRequestError
 
+from faultline_common.db import create_pool
+from faultline_common.events import ensure_stream
 from payments_api.config import Settings
-from payments_api.db import create_pool
 
 log = logging.getLogger("relay")
 
-STREAM = "PAYMENTS"
-DUPLICATE_WINDOW_S = 600  # 10 min: longer than any realistic relay restart
-
 # publish(subject, payload, msg_id) -> None; raises if the broker did not ack.
 Publish = Callable[[str, bytes, str], Awaitable[None]]
-
-
-async def ensure_stream(js: JetStreamContext) -> None:
-    """Create the stream, or bring an existing one up to date. Safe to call often."""
-    config = StreamConfig(
-        name=STREAM,
-        subjects=["payments.>"],
-        storage=StorageType.FILE,  # survives a NATS restart
-        duplicate_window=DUPLICATE_WINDOW_S,
-    )
-    try:
-        await js.add_stream(config)
-    except BadRequestError:
-        await js.update_stream(config)
 
 
 def jetstream_publisher(js: JetStreamContext) -> Publish:

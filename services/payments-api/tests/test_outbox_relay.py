@@ -7,7 +7,8 @@ import uuid
 import nats
 import pytest
 
-from payments_api.relay import STREAM, ensure_stream, jetstream_publisher, relay_once
+from faultline_common.events import STREAM, ensure_stream
+from payments_api.relay import jetstream_publisher, relay_once
 
 BODY = {"payer": "wallet:alice", "payee": "wallet:duka", "amount_minor": 50_000}
 

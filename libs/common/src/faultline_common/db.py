@@ -1,4 +1,4 @@
-"""Database pool and a tiny SQL migrator.
+"""Database pool and a tiny SQL migrator, shared by every service.
 
 Why our own migrator and not Alembic? Plain numbered .sql files are easy to
 read and review. The one subtle part is concurrency: in Kubernetes, 3
@@ -13,14 +13,15 @@ import asyncpg
 MIGRATION_LOCK_ID = 727_001  # any constant; all replicas must use the same one
 
 
-async def create_pool(dsn: str) -> asyncpg.Pool:
-    return await asyncpg.create_pool(dsn, min_size=1, max_size=10, command_timeout=10)
+async def create_pool(dsn: str, max_size: int = 10) -> asyncpg.Pool:
+    return await asyncpg.create_pool(dsn, min_size=1, max_size=max_size, command_timeout=10)
 
 
-async def migrate(pool: asyncpg.Pool) -> list[str]:
-    """Apply any migrations not yet applied. Returns the names applied."""
+async def migrate(pool: asyncpg.Pool, package: str) -> list[str]:
+    """Apply the not-yet-applied .sql files in `package` (e.g. 'ledger_worker.migrations')."""
     files = sorted(
-        f for f in resources.files("payments_api.migrations").iterdir() if f.name.endswith(".sql")
+        (f for f in resources.files(package).iterdir() if f.name.endswith(".sql")),
+        key=lambda f: f.name,
     )
     applied_now: list[str] = []
     async with pool.acquire() as conn:

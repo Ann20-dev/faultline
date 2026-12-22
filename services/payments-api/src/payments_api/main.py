@@ -4,8 +4,8 @@ from typing import Annotated
 from fastapi import FastAPI, Header, Request
 from fastapi.responses import JSONResponse
 
+from faultline_common.db import create_pool, migrate
 from payments_api.config import Settings
-from payments_api.db import create_pool, migrate
 from payments_api.models import PaymentRequest
 from payments_api.payments import accept_payment
 
@@ -14,7 +14,7 @@ from payments_api.payments import accept_payment
 async def lifespan(app: FastAPI):
     settings = Settings()
     app.state.pool = await create_pool(settings.database_url)
-    await migrate(app.state.pool)
+    await migrate(app.state.pool, "payments_api.migrations")
     yield
     await app.state.pool.close()
 
