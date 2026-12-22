@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Block commits that contain secrets. Enable with: make hooks
+if ! command -v gitleaks >/dev/null; then
+  echo "pre-commit: gitleaks not installed (./scripts/install-tools.sh gitleaks)" >&2
+  exit 1
+fi
+exec gitleaks git --pre-commit --staged --no-banner --redact .

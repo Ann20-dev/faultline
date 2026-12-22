@@ -1,0 +1,109 @@
+# CI: every push and PR must pass secrets scan, lint and tests. Images are built
+# for every change, scanned by Trivy, and pushed to GHCR only from main and only
+# if the scan passes: an image that fails the scan never reaches the registry.
+#
+# Supply-chain hygiene:
+#  * third-party Actions are pinned to full commit SHAs (tags can be moved)
+#  * scanners are installed from checksum-verified releases (scripts/install-tools.sh)
+#  * the default GITHUB_TOKEN is read-only; only the build job may write packages
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  REGISTRY: ghcr.io/ann20-dev
+  UV_VERSION: "0.14.0"
+
+jobs:
+  secrets:
+    name: secrets scan (gitleaks)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # scan the whole history, not just the last commit
+      - run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - run: ./scripts/install-tools.sh gitleaks
+      - run: gitleaks git --no-banner --redact .
+
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: make lint
+
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - run: uv sync --frozen
+      # Same command as on a laptop: real Postgres + NATS via docker compose,
+      # random throwaway secrets generated into .env by `make env`.
+      - run: make test
+
+  build:
+    name: build + scan (${{ matrix.service }})
+    needs: [secrets, lint, test]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write # push to GHCR (used only on main)
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [payments-api, ledger-worker, provider-sim, reconciler]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          build-args: SERVICE=${{ matrix.service }}
+          tags: faultline/${{ matrix.service }}:ci
+          load: true # into the local docker daemon, so Trivy can scan it
+          push: false
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+      - run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - run: ./scripts/install-tools.sh trivy
+
+      - name: Trivy scan (fail on fixable HIGH/CRITICAL)
+        run: |
+          trivy image --scanners vuln,secret \
+            --severity HIGH,CRITICAL --ignore-unfixed \
+            --exit-code 1 --no-progress \
+            faultline/${{ matrix.service }}:ci
+
+      - name: Push to GHCR (main only, after the scan passed)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          IMAGE: ${{ env.REGISTRY }}/faultline-${{ matrix.service }}
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          # Immutable tag (what deployments use) + a moving 'main' tag (for humans).
+          for tag in "sha-${GITHUB_SHA::7}" main; do
+            docker tag "faultline/${{ matrix.service }}:ci" "$IMAGE:$tag"
+            docker push "$IMAGE:$tag"
+          done

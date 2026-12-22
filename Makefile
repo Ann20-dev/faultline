@@ -8,10 +8,16 @@ LOAD_ENV := set -a && . ./.env && set +a
 
 APPS := payments-api payments-relay payments-processor ledger-worker ledger-relay provider-sim reconciler
 
-.PHONY: help env build up infra down reset logs test demo lint fmt
+.PHONY: help tools hooks env build up infra down reset logs test demo lint fmt
 
 help: ## Show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
+
+tools: ## Install pinned, checksum-verified CLI tools into ~/.local/bin
+	./scripts/install-tools.sh
+
+hooks: ## Enable the gitleaks pre-commit hook
+	git config core.hooksPath .githooks
 
 env: ## Create/complete .env with random local secrets (never committed)
 	@./scripts/ensure-env.sh

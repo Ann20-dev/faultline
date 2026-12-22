@@ -33,7 +33,13 @@ FROM ${PYTHON_IMAGE}
 ARG SERVICE
 LABEL org.opencontainers.image.source="https://github.com/Ann20-dev/faultline" \
       org.opencontainers.image.title="faultline-${SERVICE}"
-RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin app
+# Remove pip from the runtime: the app never installs anything at runtime, and the
+# base image's pip vendors its own urllib3/msgpack copies that Trivy flags as HIGH.
+# Less software shipped = less to patch.
+RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin app \
+ && rm -rf /usr/local/lib/python3*/site-packages/pip* \
+           /usr/local/lib/python3*/ensurepip \
+           /usr/local/bin/pip*
 COPY --from=build /app/.venv /app/.venv
 ENV PATH=/app/.venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \
