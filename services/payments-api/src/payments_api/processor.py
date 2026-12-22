@@ -20,6 +20,8 @@ import nats
 from faultline_common.consumer import durable_pull, run_consumer
 from faultline_common.db import create_pool
 from faultline_common.events import SUBJECT_REJECTED, SUBJECT_RESERVED, ensure_stream
+from faultline_common.health import Health
+from faultline_common.health import serve as serve_health
 from payments_api.config import Settings
 from payments_api.lifecycle import FINAL, PROVIDER_STATUS, finalize, mark_processing
 from payments_api.provider import ProviderClient, ProviderError
@@ -94,7 +96,10 @@ async def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     settings = Settings()
     pool = await create_pool(settings.database_url)
+    health = Health()
+    await serve_health(health)  # probes answer even before NATS is reachable
     nc = await nats.connect(settings.nats_url, max_reconnect_attempts=-1)
+    health.add_check("nats_connected", lambda: nc.is_connected)
     js = nc.jetstream()
     await ensure_stream(js)
     sub = await durable_pull(js, DURABLE, SUBJECTS)
@@ -102,7 +107,7 @@ async def main() -> None:
         provider = ProviderClient(http, settings.callback_url)
         log.info(json.dumps({"event": "processor.started"}))
         async with asyncio.TaskGroup() as tg:  # if either loop dies, both stop: no zombie half
-            tg.create_task(run_consumer(sub, make_handler(pool, provider), log))
+            tg.create_task(run_consumer(sub, make_handler(pool, provider), log, health))
             tg.create_task(run_sweeper(pool, provider, settings.sweep_after_s))
 
 

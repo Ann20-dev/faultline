@@ -16,6 +16,8 @@ from nats.js import JetStreamContext
 from nats.js.api import AckPolicy, ConsumerConfig
 
 from faultline_common.events import STREAM
+from faultline_common.health import Health
+from faultline_common.metrics import EVENT_ERRORS, EVENT_SECONDS, EVENTS_HANDLED
 
 # handler(subject, event_id, event) -> outcome (a short string, for logs/metrics).
 # It must be idempotent, and raise if the work could not be done (=> retried).
@@ -55,8 +57,10 @@ async def process_batch(
     for msg in msgs:
         event_id = uuid.UUID(msg.headers["Nats-Msg-Id"])
         try:
-            outcome = await handler(msg.subject, event_id, json.loads(msg.data))
+            with EVENT_SECONDS.labels(msg.subject).time():
+                outcome = await handler(msg.subject, event_id, json.loads(msg.data))
         except Exception as exc:
+            EVENT_ERRORS.labels(msg.subject).inc()
             # Don't ack. Ask for redelivery later, backing off: 1, 2, 4 ... 30 s.
             attempt = msg.metadata.num_delivered
             delay = min(2 ** (attempt - 1), MAX_RETRY_DELAY_S)
@@ -74,6 +78,7 @@ async def process_batch(
             await msg.nak(delay=delay)
             continue
         await msg.ack()
+        EVENTS_HANDLED.labels(msg.subject, str(outcome)).inc()
         acked += 1
         log.info(
             json.dumps(
@@ -88,10 +93,16 @@ async def process_batch(
     return acked
 
 
-async def run_consumer(sub, handler: Handler, log: logging.Logger) -> None:
+async def run_consumer(
+    sub, handler: Handler, log: logging.Logger, health: Health | None = None
+) -> None:
     while True:
+        if health:
+            health.beat()
         try:
             await process_batch(sub, handler, log)
+            if health:
+                health.success()  # fetched (or timed out cleanly): we're talking to NATS
         except Exception as exc:  # NATS reconnecting etc.: keep going
             log.warning(json.dumps({"event": "consume.loop_error", "error": repr(exc)}))
             await asyncio.sleep(1)

@@ -1,0 +1,54 @@
+"""Worker probes. Regression test for the Phase 1 incident (relay pointed at the
+wrong NATS port, container showed 'Up', nothing was published)."""
+
+import asyncio
+
+import httpx
+
+from faultline_common.health import Health, serve
+
+
+async def get(port: int, path: str) -> httpx.Response:
+    async with httpx.AsyncClient() as c:
+        return await c.get(f"http://127.0.0.1:{port}{path}")
+
+
+async def start(health: Health) -> tuple[asyncio.Server, int]:
+    server = await serve(health, port=0)  # port 0: pick any free port
+    return server, server.sockets[0].getsockname()[1]
+
+
+async def test_wrong_nats_port_makes_worker_not_ready_but_alive():
+    health = Health()
+    health.add_check("nats_connected", lambda: False)  # can't reach NATS
+    health.beat()  # but the loop is still turning
+    server, port = await start(health)
+    try:
+        ready = await get(port, "/readyz")
+        assert ready.status_code == 503  # => pod shows 0/1 READY, alert can fire
+        assert ready.json() == {"nats_connected": False, "recent_progress": False}
+        assert (await get(port, "/healthz")).status_code == 200  # => NOT restarted
+    finally:
+        server.close()
+
+
+async def test_healthy_worker_is_ready():
+    health = Health()
+    health.add_check("nats_connected", lambda: True)
+    health.success()
+    server, port = await start(health)
+    try:
+        assert (await get(port, "/readyz")).status_code == 200
+        assert b"faultline_" in (await get(port, "/metrics")).content
+    finally:
+        server.close()
+
+
+async def test_stalled_loop_fails_liveness():
+    health = Health(stall_after_s=0.01)
+    await asyncio.sleep(0.05)  # loop hasn't beaten: it's hung
+    server, port = await start(health)
+    try:
+        assert (await get(port, "/healthz")).status_code == 503  # => restart the pod
+    finally:
+        server.close()

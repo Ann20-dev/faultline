@@ -17,6 +17,14 @@ from collections.abc import Awaitable, Callable
 import asyncpg
 from nats.js import JetStreamContext
 
+from faultline_common.health import Health
+from faultline_common.metrics import (
+    OUTBOX_OLDEST_AGE,
+    OUTBOX_PENDING,
+    OUTBOX_PUBLISHED,
+    RELAY_ERRORS,
+)
+
 # publish(subject, payload, msg_id) -> None; raises if the broker did not ack.
 Publish = Callable[[str, bytes, str], Awaitable[None]]
 
@@ -69,17 +77,37 @@ async def relay_once(pool: asyncpg.Pool, publish: Publish, batch_size: int = 100
         return len(rows)
 
 
-async def run_relay(pool: asyncpg.Pool, publish: Publish, log: logging.Logger) -> None:
+async def outbox_backlog(pool: asyncpg.Pool) -> tuple[int, float]:
+    """(pending events, age of the oldest in seconds). Uses the partial index."""
+    row = await pool.fetchrow(
+        "SELECT count(*) AS n, COALESCE(EXTRACT(EPOCH FROM now() - min(created_at)), 0) AS age"
+        " FROM outbox WHERE published_at IS NULL"
+    )
+    return row["n"], float(row["age"])
+
+
+async def run_relay(
+    pool: asyncpg.Pool, publish: Publish, log: logging.Logger, health: Health | None = None
+) -> None:
     idle_sleep = 0.5
     backoff = idle_sleep
     while True:
+        if health:
+            health.beat()
         try:
             published = await relay_once(pool, publish)
+            OUTBOX_PUBLISHED.inc(published)
+            pending, age = await outbox_backlog(pool)
+            OUTBOX_PENDING.set(pending)
+            OUTBOX_OLDEST_AGE.set(age)
+            if health:
+                health.success()
             backoff = idle_sleep
             if published:
                 log.info(json.dumps({"event": "relay.published", "count": published}))
                 continue  # there may be more: go again without sleeping
         except Exception as exc:  # broker or DB down: keep the process alive and retry
+            RELAY_ERRORS.inc()
             log.warning(json.dumps({"event": "relay.error", "error": repr(exc)}))
             backoff = min(backoff * 2, 10)  # exponential backoff, capped
         await asyncio.sleep(backoff)
