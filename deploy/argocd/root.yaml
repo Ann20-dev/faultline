@@ -1,0 +1,16 @@
+# The only thing applied by hand (once, by make kind-up). It points Argo CD at
+# deploy/argocd/apps/; everything else is created from Git.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root
+  namespace: argocd
+spec:
+  project: faultline
+  source:
+    repoURL: https://github.com/Ann20-dev/faultline.git
+    targetRevision: main
+    path: deploy/argocd/apps
+  destination: { server: https://kubernetes.default.svc, namespace: argocd }
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }

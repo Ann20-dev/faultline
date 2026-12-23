@@ -1,0 +1,21 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: faultline-data
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+  finalizers: [resources-finalizer.argocd.argoproj.io] # deleting the app deletes what it deployed
+spec:
+  project: faultline
+  destination: { server: https://kubernetes.default.svc, namespace: faultline-data }
+  syncPolicy:
+    automated: { prune: true, selfHeal: true } # Git wins: manual edits are reverted
+    syncOptions: [CreateNamespace=true, ServerSideApply=true]
+    retry:
+      limit: 10
+      backoff: { duration: 10s, factor: 2, maxDuration: 3m }
+  source:
+    repoURL: https://github.com/Ann20-dev/faultline.git
+    targetRevision: main
+    path: deploy/helm/faultline-data

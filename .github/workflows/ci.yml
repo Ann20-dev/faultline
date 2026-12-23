@@ -118,3 +118,26 @@ jobs:
             docker tag "faultline/${{ matrix.service }}:ci" "$IMAGE:$tag"
             push "$IMAGE:$tag"
           done
+
+  # GitOps promotion: CI never touches the cluster. It records the new image tag
+  # in Git, and Argo CD (inside the cluster) pulls it. A rollback is a git revert.
+  promote:
+    name: promote to kind (GitOps)
+    needs: [build]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # commit the new tag
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Point the kind environment at this commit's images
+        run: |
+          TAG="sha-${GITHUB_SHA::7}"
+          sed -i -E "s/^(  tag: ).*/\1${TAG}/" deploy/envs/kind/faultline.yaml
+          git diff --quiet && { echo "already at ${TAG}"; exit 0; }
+          git config user.name "faultline-ci"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "deploy(kind): faultline ${TAG}"
+          # Pushes made with GITHUB_TOKEN don't trigger new workflow runs: no loop.
+          for i in 1 2 3; do git pull --rebase -q && git push -q && exit 0; sleep 5; done
+          exit 1

@@ -1,0 +1,37 @@
+# The deployer gets least privilege too: Argo CD may only pull from these
+# repositories and only deploy into these namespaces.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: faultline
+  namespace: argocd
+spec:
+  description: FaultLine platform and application
+  sourceRepos:
+    - https://github.com/Ann20-dev/faultline.git
+    - https://cloudnative-pg.github.io/charts
+    - https://nats-io.github.io/k8s/helm/charts/
+    - https://prometheus-community.github.io/helm-charts
+    - https://grafana.github.io/helm-charts
+    - https://open-telemetry.github.io/opentelemetry-helm-charts
+    - https://argoproj.github.io/argo-helm
+    - https://kyverno.github.io/kyverno/
+  destinations:
+    - { server: https://kubernetes.default.svc, namespace: argocd }
+    - { server: https://kubernetes.default.svc, namespace: cnpg-system }
+    - { server: https://kubernetes.default.svc, namespace: faultline-data }
+    - { server: https://kubernetes.default.svc, namespace: faultline }
+    - { server: https://kubernetes.default.svc, namespace: monitoring }
+    - { server: https://kubernetes.default.svc, namespace: argo-rollouts }
+    - { server: https://kubernetes.default.svc, namespace: kyverno }
+    - { server: https://kubernetes.default.svc, namespace: kube-system } # operators' leader-election/monitoring bits
+  # Cluster-scoped kinds operators legitimately need; nothing else.
+  clusterResourceWhitelist:
+    - { group: apiextensions.k8s.io, kind: CustomResourceDefinition }
+    - { group: rbac.authorization.k8s.io, kind: ClusterRole }
+    - { group: rbac.authorization.k8s.io, kind: ClusterRoleBinding }
+    - { group: admissionregistration.k8s.io, kind: MutatingWebhookConfiguration }
+    - { group: admissionregistration.k8s.io, kind: ValidatingWebhookConfiguration }
+    - { group: "", kind: Namespace }
+    - { group: kyverno.io, kind: ClusterPolicy }
+    - { group: scheduling.k8s.io, kind: PriorityClass }

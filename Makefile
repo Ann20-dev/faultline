@@ -8,7 +8,7 @@ LOAD_ENV := set -a && . ./.env && set +a
 
 APPS := payments-api payments-relay payments-processor ledger-worker ledger-relay provider-sim reconciler
 
-.PHONY: help tools hooks env build up infra down reset logs test demo kind-up kind-down kind-demo netpol-test lint fmt
+.PHONY: help tools hooks env build up infra down reset logs test demo kind-up kind-down kind-demo argocd-password netpol-test lint fmt
 
 help: ## Show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -60,6 +60,9 @@ KIND_DEMO_ENV = DEMO_API=http://127.0.0.1:8081 DEMO_PROVIDER=http://127.0.0.1:80
 
 kind-up: env ## Create the kind cluster and deploy everything (TAG=sha-xxxxxxx to pick images)
 	./scripts/kind-up.sh
+
+argocd-password: ## Print the initial Argo CD admin password
+	@kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo
 
 kind-down: ## Delete the kind cluster
 	kind delete cluster --name faultline

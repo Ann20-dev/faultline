@@ -1,0 +1,46 @@
+# Argo CD, trimmed for a 7 GB laptop: only the controller, repo-server, server
+# and redis. Dex (SSO), notifications and ApplicationSets are switched off.
+dex:
+  enabled: false
+notifications:
+  enabled: false
+applicationSet:
+  replicas: 0
+
+configs:
+  params:
+    application.namespaces: ""
+  cm:
+    timeout.reconciliation: 60s # poll Git every minute (a webhook would be instant)
+    # Argo CD doesn't compute health for Application resources by default, so
+    # sync waves in an app-of-apps wouldn't wait for each child to be Healthy.
+    # This restores that behaviour: wave N+1 starts only when wave N is Healthy.
+    resource.customizations.health.argoproj.io_Application: |
+      hs = {}
+      hs.status = "Progressing"
+      hs.message = ""
+      if obj.status ~= nil and obj.status.health ~= nil then
+        hs.status = obj.status.health.status
+        if obj.status.health.message ~= nil then hs.message = obj.status.health.message end
+      end
+      return hs
+
+controller:
+  resources:
+    requests: { cpu: 100m, memory: 192Mi }
+    limits: { memory: 512Mi }
+repoServer:
+  resources:
+    requests: { cpu: 50m, memory: 96Mi }
+    limits: { memory: 256Mi }
+server:
+  resources:
+    requests: { cpu: 25m, memory: 64Mi }
+    limits: { memory: 192Mi }
+  service:
+    type: NodePort
+    nodePortHttps: 30443 # https://127.0.0.1:8443 (self-signed cert)
+redis:
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { memory: 96Mi }
