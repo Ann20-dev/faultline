@@ -583,7 +583,7 @@ requires-dist = [
     { name = "nats-py", specifier = ">=2.9" },
     { name = "opentelemetry-instrumentation-fastapi", specifier = ">=0.67b2" },
     { name = "pydantic-settings", specifier = ">=2.7" },
-    { name = "uvicorn", extras = ["standard"], specifier = ">=0.34" },
+    { name = "uvicorn", extras = ["standard"], specifier = ">=0.58.0" },
 ]
 
 [[package]]
@@ -637,7 +637,7 @@ requires-dist = [
     { name = "faultline-common", editable = "libs/common" },
     { name = "httpx", specifier = ">=0.28" },
     { name = "opentelemetry-instrumentation-fastapi", specifier = ">=0.67b2" },
-    { name = "uvicorn", extras = ["standard"], specifier = ">=0.34" },
+    { name = "uvicorn", extras = ["standard"], specifier = ">=0.58.0" },
 ]
 
 [[package]]
@@ -785,7 +785,7 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.28" },
     { name = "prometheus-client", specifier = ">=0.21" },
     { name = "pydantic-settings", specifier = ">=2.7" },
-    { name = "uvicorn", extras = ["standard"], specifier = ">=0.34" },
+    { name = "uvicorn", extras = ["standard"], specifier = ">=0.58.0" },
 ]
 
 [[package]]
