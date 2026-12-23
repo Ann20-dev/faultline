@@ -14,7 +14,7 @@ import logging
 import os
 
 from opentelemetry import context, propagate, trace
-from opentelemetry.sdk.trace.sampling import Decision, Sampler, SamplingResult
+from opentelemetry.sdk.trace.sampling import Decision, Sampler, SamplingResult, TraceIdRatioBased
 from opentelemetry.trace import SpanKind
 
 _tracer = trace.get_tracer("faultline")
@@ -34,7 +34,9 @@ def setup(service_name: str) -> bool:
 
     provider = TracerProvider(
         resource=Resource.create({"service.name": service_name}),
-        sampler=ParentBased(root=DropBackgroundPolling()),
+        sampler=ParentBased(
+            root=DropBackgroundPolling(float(os.environ.get("FAULTLINE_TRACE_RATIO", "1.0")))
+        ),
     )
     provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))  # endpoint from env
     trace.set_tracer_provider(provider)
@@ -55,10 +57,17 @@ class DropBackgroundPolling(Sampler):
     their parent's decision (ParentBased), so a kept trace is kept whole.
     """
 
+    def __init__(self, ratio: float = 1.0):
+        # Of the traces we keep, sample this fraction (by trace id: every service
+        # makes the same choice for the same trace). Volume control: tracing
+        # every payment at 5/s pinned Tempo's CPU on the laptop.
+        self._ratio = TraceIdRatioBased(ratio)
+
     def should_sample(self, parent_context, trace_id, name, kind=None, attributes=None,
                       links=None, trace_state=None) -> SamplingResult:  # fmt: skip
-        decision = Decision.DROP if kind == SpanKind.CLIENT else Decision.RECORD_AND_SAMPLE
-        return SamplingResult(decision, attributes if decision != Decision.DROP else None)
+        if kind == SpanKind.CLIENT:
+            return SamplingResult(Decision.DROP)
+        return self._ratio.should_sample(parent_context, trace_id, name, kind, attributes, links)
 
     def get_description(self) -> str:
         return "DropBackgroundPolling"

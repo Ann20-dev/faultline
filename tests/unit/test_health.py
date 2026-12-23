@@ -86,3 +86,10 @@ def test_sampler_drops_background_polling_but_keeps_requests():
     assert s.should_sample(None, 1, "SELECT", SpanKind.CLIENT).decision == Decision.DROP
     for kind in (SpanKind.SERVER, SpanKind.CONSUMER, SpanKind.PRODUCER, SpanKind.INTERNAL):
         assert s.should_sample(None, 1, "x", kind).decision == Decision.RECORD_AND_SAMPLE
+    tenth = DropBackgroundPolling(0.1)
+    kept = sum(
+        tenth.should_sample(None, t * 0x9E3779B97F4A7C15 % 2**64, "x", SpanKind.SERVER).decision
+        == Decision.RECORD_AND_SAMPLE
+        for t in range(1, 2001)
+    )
+    assert 100 < kept < 300  # ~10% of 2000

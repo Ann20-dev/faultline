@@ -29,7 +29,7 @@ git diff --quiet && git diff --cached --quiet || { echo "Commit your work first:
 git pull -q --rebase
 STABLE=$(phase | cut -d/ -f3); echo "stable revision: $STABLE"
 
-step "Steady traffic (5 payments/s)"
+step "Steady traffic (3 payments/s)"
 set -a; . ./.env; set +a
 kubectl -n faultline-data port-forward svc/pg-rw 55433:5432 >/dev/null 2>&1 & PF=$!
 LOAD=""; BAD=""; REVERTED=""

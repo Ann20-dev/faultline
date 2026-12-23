@@ -14,6 +14,7 @@ monitoringNamespace: monitoring
 telemetry:
   # Traces go to the OpenTelemetry Collector (OTLP/HTTP). "" turns tracing off.
   otlpEndpoint: http://otel-collector.monitoring.svc.cluster.local:4318
+  traceRatio: "1.0" # fraction of payment traces kept (by trace id)
   podMonitor: true # needs the Prometheus Operator CRDs (kube-prometheus-stack)
 
 resources:

@@ -85,6 +85,7 @@ spec:
             {{- with $.Values.telemetry.otlpEndpoint }}
             - { name: OTEL_EXPORTER_OTLP_ENDPOINT, value: {{ . | quote }} }
             - { name: OTEL_PYTHON_EXCLUDED_URLS, value: "healthz,readyz,metrics" } # probes/scrapes aren't user work
+            - { name: FAULTLINE_TRACE_RATIO, value: {{ $.Values.telemetry.traceRatio | quote }} }
             {{- end }}
           resources: {{- toYaml ($c.resources | default $.Values.resources) | nindent 12 }}
           securityContext:

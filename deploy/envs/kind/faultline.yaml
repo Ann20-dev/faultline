@@ -13,3 +13,7 @@ components:
 # The host Prometheus (make mon-up), reached from the Rollouts controller in kind.
 canaryAnalysis:
   prometheus: http://172.19.0.1:9091
+
+# Laptop: keep 1 in 10 payment traces (all of them pinned Tempo's CPU under drill load).
+telemetry:
+  traceRatio: "0.1"

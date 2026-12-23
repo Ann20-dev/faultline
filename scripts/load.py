@@ -21,7 +21,7 @@ from ledger_worker.ledger import fund_wallet
 
 API = os.environ.get("DEMO_API", "http://127.0.0.1:8081")
 PROVIDER = os.environ.get("DEMO_PROVIDER", "http://127.0.0.1:8082")
-RPS = float(os.environ.get("LOAD_RPS", "5"))
+RPS = float(os.environ.get("LOAD_RPS", "3"))
 SECONDS = float(os.environ.get("LOAD_SECONDS", "900"))
 OUT = os.environ.get("LOAD_OUT", "load-summary.json")
 WALLETS = [f"wallet:load-{i}" for i in range(4)]
