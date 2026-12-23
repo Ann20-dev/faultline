@@ -11,6 +11,7 @@ import uuid
 import asyncpg
 import nats
 
+from faultline_common import telemetry
 from faultline_common.consumer import durable_pull, run_consumer
 from faultline_common.db import create_pool, migrate
 from faultline_common.events import (
@@ -53,6 +54,7 @@ async def subscribe(js):
 
 async def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
+    telemetry.setup("ledger-worker")
     settings = Settings()
     pool = await create_pool(settings.database_url)
     await migrate(pool, "ledger_worker.migrations")

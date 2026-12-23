@@ -17,6 +17,7 @@ import asyncpg
 import httpx
 import nats
 
+from faultline_common import telemetry
 from faultline_common.consumer import durable_pull, run_consumer
 from faultline_common.db import create_pool
 from faultline_common.events import SUBJECT_REJECTED, SUBJECT_RESERVED, ensure_stream
@@ -94,6 +95,7 @@ async def run_sweeper(pool, provider, older_than_s: float, every_s: float = 5.0)
 
 async def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
+    telemetry.setup("payments-processor")
     settings = Settings()
     pool = await create_pool(settings.database_url)
     health = Health()

@@ -26,11 +26,12 @@ Tools you have:
 
 """
 
-import json
 import uuid
 
 import asyncpg
 
+from faultline_common.events import SUBJECT_ACCEPTED
+from faultline_common.outbox import add_event
 from payments_api.models import PaymentRequest
 
 
@@ -75,13 +76,7 @@ async def accept_payment(
                 # 2. We won. Write the event in the SAME transaction: both rows
                 #    commit together or neither does. That is the outbox pattern.
                 body = payment_body(payment_id, req)
-                await conn.execute(
-                    "INSERT INTO outbox (id, aggregate_id, subject, payload)"
-                    " VALUES ($1, $2, 'payments.accepted', $3::jsonb)",
-                    uuid.uuid4(),
-                    payment_id,
-                    json.dumps(body),
-                )
+                await add_event(conn, payment_id, SUBJECT_ACCEPTED, body)
                 return 202, body, False  # leaving the block commits
 
         # 3. Someone else owns this key. Their row is committed (we waited for it).

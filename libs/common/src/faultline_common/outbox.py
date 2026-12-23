@@ -17,6 +17,7 @@ from collections.abc import Awaitable, Callable
 import asyncpg
 from nats.js import JetStreamContext
 
+from faultline_common import telemetry
 from faultline_common.health import Health
 from faultline_common.metrics import (
     OUTBOX_OLDEST_AGE,
@@ -25,24 +26,26 @@ from faultline_common.metrics import (
     RELAY_ERRORS,
 )
 
-# publish(subject, payload, msg_id) -> None; raises if the broker did not ack.
-Publish = Callable[[str, bytes, str], Awaitable[None]]
+# publish(subject, payload, msg_id, headers) -> None; raises if the broker did not ack.
+Publish = Callable[[str, bytes, str, dict[str, str]], Awaitable[None]]
 
 
 async def add_event(conn: asyncpg.Connection, aggregate_id: uuid.UUID, subject: str, payload: dict):
     """Write an event to the outbox. Call it INSIDE the transaction that made the change."""
     await conn.execute(
-        "INSERT INTO outbox (id, aggregate_id, subject, payload) VALUES ($1, $2, $3, $4::jsonb)",
+        "INSERT INTO outbox (id, aggregate_id, subject, payload, trace_context)"
+        " VALUES ($1, $2, $3, $4::jsonb, $5::jsonb)",
         uuid.uuid4(),
         aggregate_id,
         subject,
         json.dumps(payload),
+        json.dumps(telemetry.inject()),  # so the consumer's span joins this trace
     )
 
 
 def jetstream_publisher(js: JetStreamContext) -> Publish:
-    async def publish(subject: str, payload: bytes, msg_id: str) -> None:
-        await js.publish(subject, payload, timeout=5, headers={"Nats-Msg-Id": msg_id})
+    async def publish(subject: str, payload: bytes, msg_id: str, headers: dict[str, str]) -> None:
+        await js.publish(subject, payload, timeout=5, headers={**headers, "Nats-Msg-Id": msg_id})
 
     return publish
 
@@ -58,7 +61,7 @@ async def relay_once(pool: asyncpg.Pool, publish: Publish, batch_size: int = 100
     async with pool.acquire() as conn, conn.transaction():
         rows = await conn.fetch(
             """
-            SELECT id, subject, payload::text AS payload
+            SELECT id, subject, payload::text AS payload, trace_context::text AS trace
             FROM outbox
             WHERE published_at IS NULL
             ORDER BY created_at
@@ -68,7 +71,10 @@ async def relay_once(pool: asyncpg.Pool, publish: Publish, batch_size: int = 100
             batch_size,
         )
         for row in rows:
-            await publish(row["subject"], row["payload"].encode(), str(row["id"]))
+            headers = json.loads(row["trace"]) if row["trace"] else {}
+            with telemetry.publish_span(row["subject"], headers):
+                headers = telemetry.inject() or headers  # now parented on the publish span
+                await publish(row["subject"], row["payload"].encode(), str(row["id"]), headers)
         if rows:
             await conn.execute(
                 "UPDATE outbox SET published_at = now() WHERE id = ANY($1::uuid[])",

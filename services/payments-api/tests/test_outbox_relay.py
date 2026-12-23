@@ -60,7 +60,7 @@ async def test_broker_down_keeps_events_for_retry(client, db, js):
     """NATS is unreachable: the batch rolls back; nothing is lost."""
     await accept(client, n=3)
 
-    async def broken_publish(subject, payload, msg_id):
+    async def broken_publish(subject, payload, msg_id, headers):
         raise ConnectionError("NATS is down")
 
     with pytest.raises(ConnectionError):

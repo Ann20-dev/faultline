@@ -14,6 +14,7 @@ import asyncpg
 
 from faultline_common.events import SUBJECT_FAILED, SUBJECT_SETTLED
 from faultline_common.outbox import add_event
+from payments_api.observability import SETTLE_SECONDS
 
 log = logging.getLogger("payments.lifecycle")
 
@@ -55,7 +56,8 @@ async def finalize(
             SET status = $2, provider_ref = COALESCE($3, provider_ref),
                 failure_reason = $4, updated_at = now()
             WHERE id = $1 AND status IN ('ACCEPTED', 'PROCESSING')
-            RETURNING id, payer, payee, amount_minor, currency
+            RETURNING id, payer, payee, amount_minor, currency,
+                      EXTRACT(EPOCH FROM now() - created_at) AS age_s
             """,
             payment_id,
             status,
@@ -73,6 +75,7 @@ async def finalize(
                 "currency": row["currency"],
             }
             await add_event(conn, payment_id, subject, payload)
+            SETTLE_SECONDS.labels(status).observe(float(row["age_s"]))
             return Result.APPLIED
 
         current = await conn.fetchval("SELECT status FROM payments WHERE id = $1", payment_id)

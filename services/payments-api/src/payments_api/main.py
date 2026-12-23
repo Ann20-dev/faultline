@@ -6,8 +6,10 @@ from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from faultline_common import telemetry
 from faultline_common.db import create_pool, migrate
 from faultline_common.signing import HEADER, verify
+from payments_api import observability
 from payments_api.config import Settings
 from payments_api.lifecycle import PROVIDER_STATUS, Result, finalize
 from payments_api.models import PaymentRequest
@@ -25,6 +27,11 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="payments-api", lifespan=lifespan)
+observability.install(app)
+if telemetry.setup("payments-api"):
+    from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+
+    FastAPIInstrumentor.instrument_app(app, excluded_urls="healthz,readyz,metrics")
 
 
 @app.get("/healthz")

@@ -6,6 +6,7 @@ import logging
 
 import nats
 
+from faultline_common import telemetry
 from faultline_common.db import create_pool, migrate
 from faultline_common.events import ensure_stream
 from faultline_common.health import Health
@@ -18,6 +19,7 @@ log = logging.getLogger("ledger-relay")
 
 async def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
+    telemetry.setup("ledger-relay")
     settings = Settings()
     pool = await create_pool(settings.database_url, max_size=2)
     await migrate(pool, "ledger_worker.migrations")

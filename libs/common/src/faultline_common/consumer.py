@@ -15,6 +15,7 @@ import nats.errors
 from nats.js import JetStreamContext
 from nats.js.api import AckPolicy, ConsumerConfig
 
+from faultline_common import telemetry
 from faultline_common.events import STREAM
 from faultline_common.health import Health
 from faultline_common.metrics import EVENT_ERRORS, EVENT_SECONDS, EVENTS_HANDLED
@@ -57,7 +58,10 @@ async def process_batch(
     for msg in msgs:
         event_id = uuid.UUID(msg.headers["Nats-Msg-Id"])
         try:
-            with EVENT_SECONDS.labels(msg.subject).time():
+            with (
+                telemetry.consumer_span(msg.subject, msg.headers),
+                EVENT_SECONDS.labels(msg.subject).time(),
+            ):
                 outcome = await handler(msg.subject, event_id, json.loads(msg.data))
         except Exception as exc:
             EVENT_ERRORS.labels(msg.subject).inc()

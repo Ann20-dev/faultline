@@ -9,6 +9,7 @@ import logging
 
 import nats
 
+from faultline_common import telemetry
 from faultline_common.db import create_pool, migrate
 from faultline_common.events import ensure_stream
 from faultline_common.health import Health
@@ -23,6 +24,7 @@ log = logging.getLogger("payments-relay")
 
 async def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
+    telemetry.setup("payments-relay")
     settings = Settings()
     pool = await create_pool(settings.database_url, max_size=2)
     await migrate(pool, "payments_api.migrations")

@@ -15,6 +15,7 @@ from fastapi import FastAPI, Response
 from prometheus_client import CONTENT_TYPE_LATEST, Gauge, Histogram, generate_latest
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from faultline_common import telemetry
 from faultline_common.db import create_pool
 from reconciler.checks import ISSUE_KINDS, Report, reconcile
 
@@ -84,6 +85,7 @@ async def loop(app: FastAPI, s: Settings) -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logging.basicConfig(level=logging.INFO, format="%(message)s")
+    telemetry.setup("reconciler")
     s = Settings()
     app.state.payments_db = await create_pool(s.payments_database_url, max_size=2)
     app.state.ledger_db = await create_pool(s.ledger_database_url, max_size=2)

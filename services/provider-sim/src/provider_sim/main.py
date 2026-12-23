@@ -23,6 +23,7 @@ import httpx
 from fastapi import FastAPI, HTTPException, Response
 from pydantic import BaseModel, Field
 
+from faultline_common import telemetry
 from faultline_common.signing import HEADER, sign
 
 # send_callback(url, body, signature) -> HTTP status code. Swappable in tests.
@@ -192,3 +193,7 @@ def create_app(send_callback: SendCallback | None = None) -> FastAPI:
 
 
 app = create_app()
+if telemetry.setup("provider-sim"):
+    from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+
+    FastAPIInstrumentor.instrument_app(app, excluded_urls="healthz")
