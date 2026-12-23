@@ -116,7 +116,7 @@ canaryAnalysis:
   maxErrorRate: 0.05 # canary 5xx ratio on POST /payments
   maxP99Seconds: 0.3 # canary p99 latency on POST /payments (the latency SLO)
   trafficAfter: 90s # when to check the canary got traffic...
-  minRequests: 20 # ...and how much (synthetic traffic alone gives ~45 in 90s)
+  minRequests: 10 # ...and how much (synthetic alone: ~22 reach the canary in 90s)
 
 # Synthetic traffic: a tiny pod that submits a payment every 2s from an UNFUNDED
 # wallet (each is accepted, then FAILED for insufficient funds: no money moves).

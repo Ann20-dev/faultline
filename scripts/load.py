@@ -40,7 +40,7 @@ async def main() -> dict:
 
     codes: dict[str, int] = {}
     latencies: list[float] = []
-    first_5xx = last_5xx = None
+    first_5xx = last_5xx = last_5xx_epoch = None
     rng = random.Random()  # noqa: S311 (traffic shape, not crypto)
     start = time.time()
 
@@ -52,7 +52,7 @@ async def main() -> dict:
         await http.put(f"{PROVIDER}/admin/config", json={})  # defaults = no chaos
 
         async def one() -> None:
-            nonlocal first_5xx, last_5xx
+            nonlocal first_5xx, last_5xx, last_5xx_epoch
             body = {
                 "payer": rng.choice(WALLETS),
                 "payee": "merchant:duka",
@@ -71,6 +71,7 @@ async def main() -> dict:
                 now = time.time() - start
                 first_5xx = first_5xx if first_5xx is not None else now
                 last_5xx = now
+                last_5xx_epoch = time.time()
 
         tasks: set[asyncio.Task] = set()
         while not stop.is_set() and time.time() - start < SECONDS:
@@ -96,6 +97,7 @@ async def main() -> dict:
         "p99_s": pct(0.99),
         "first_5xx_at_s": None if first_5xx is None else round(first_5xx, 1),
         "last_5xx_at_s": None if last_5xx is None else round(last_5xx, 1),
+        "last_5xx_epoch": last_5xx_epoch,
     }
     return summary
 

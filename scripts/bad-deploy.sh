@@ -63,9 +63,10 @@ while [ "$(t)" -lt 480 ]; do
   if [[ "$p" == Healthy/* ]] && [ -n "$canary_at" ] && [ "$rev" != "$STABLE" ]; then result="PROMOTED"; break; fi
   sleep 3
 done
-detected=$(t)
+detected=$(t); DECIDED_EPOCH=$(date +%s)
 AR=$(kubectl -n $NS get analysisrun --sort-by=.metadata.creationTimestamp -o name | tail -1)
-kubectl -n $NS get "$AR" -o json > ".drills/analysisrun-$TS.json"
+# Through `cat`: the snap kubectl may not write to files under hidden dirs (.drills/).
+kubectl -n $NS get "$AR" -o json | cat > ".drills/analysisrun-$TS.json"
 python3 - ".drills/analysisrun-$TS.json" <<'PY'
 import json, sys
 ar = json.load(open(sys.argv[1]))
@@ -83,17 +84,20 @@ sleep 15 # let traffic show the recovery
 
 kill "$LOAD"; wait "$LOAD" 2>/dev/null || true; LOAD=""
 ISSUES=$(curl -s 127.0.0.1:8083/report | python3 -c "import json,sys; print(json.dumps(json.load(sys.stdin)['issues']))")
-python3 - "$OUT" "$FAULT" "$result" "${canary_at:-null}" "$detected" "$restored" ".drills/load-$TS.json" ".drills/analysisrun-$TS.json" "$ISSUES" <<'PY'
+python3 - "$OUT" "$FAULT" "$result" "${canary_at:-null}" "$detected" "$restored" ".drills/load-$TS.json" ".drills/analysisrun-$TS.json" "$ISSUES" "$DECIDED_EPOCH" <<'PY'
 import json, sys
-out, fault, result, canary_at, detected, restored, load, ar, issues = sys.argv[1:]
+out, fault, result, canary_at, detected, restored, load, ar, issues, decided = sys.argv[1:]
 ar = json.load(open(ar))
+traffic = json.load(open(load))
+last = traffic.get("last_5xx_epoch")
 report = {
     "fault": fault, "result": result,
     "canary_started_at_s": None if canary_at == "null" else int(canary_at),
     "decision_at_s": int(detected),
     "rollback_via_git_s": int(restored),
     "failed_metrics": [m["name"] for m in ar["status"].get("metricResults", []) if m["phase"] == "Failed"],
-    "traffic": json.load(open(load)),
+    "user_errors_after_decision_s": None if last is None else round(last - int(decided), 1),
+    "traffic": traffic,
     "reconciler_issues_after": {k: v for k, v in json.loads(issues).items() if v},
 }
 json.dump(report, open(out, "w"), indent=2)
