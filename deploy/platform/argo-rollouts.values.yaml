@@ -1,0 +1,7 @@
+# Argo Rollouts: a controller that replaces the Deployment's all-or-nothing
+# rolling update with steps (canary) + automated analysis (Prometheus queries).
+controller:
+  replicas: 1
+  resources: { requests: { cpu: 20m, memory: 64Mi }, limits: { memory: 192Mi } }
+dashboard: { enabled: false } # `kubectl argo rollouts get rollout -w` is enough (and costs no RAM)
+notifications: { notifiers: {} }
