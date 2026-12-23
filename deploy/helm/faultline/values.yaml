@@ -91,7 +91,7 @@ slos:
   - name: availability
     objective: 0.995 # 99.5% of payment submissions get a non-5xx answer
     description: POST /payments returned 5xx; clients must retry (idempotency keeps that safe).
-    bad: sum(rate(faultline_http_requests_total{route="/payments",method="POST",code=~"5.."}[$w]))
+    bad: (sum(rate(faultline_http_requests_total{route="/payments",method="POST",code=~"5.."}[$w])) or vector(0)) # no 5xx yet = no series: count it as 0
     total: sum(rate(faultline_http_requests_total{route="/payments",method="POST"}[$w]))
   - name: latency
     objective: 0.99 # 99% of payment submissions answered within 300 ms
