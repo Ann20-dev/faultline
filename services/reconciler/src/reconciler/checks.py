@@ -8,6 +8,7 @@ A reconciler that "fixes" data hides the bugs it exists to reveal.
 import uuid
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
+from datetime import datetime
 
 import asyncpg
 
@@ -41,6 +42,9 @@ class Report:
     payments_by_status: dict[str, int] = field(default_factory=dict)
     issues: Counter = field(default_factory=Counter)
     samples: list[dict] = field(default_factory=list)  # a few examples, for humans
+    # Older than the provider's statement period: not checkable against it. Not
+    # an issue, but visible, so a provider that keeps "forgetting" gets noticed.
+    unverifiable_by_provider: int = 0
 
     @property
     def ok(self) -> bool:
@@ -63,6 +67,7 @@ class Report:
             "suspense_minor": self.suspense_minor,
             "payments_by_status": self.payments_by_status,
             "issues": {k: self.issues.get(k, 0) for k in ISSUE_KINDS},
+            "unverifiable_by_provider": self.unverifiable_by_provider,
             "samples": self.samples,
         }
 
@@ -70,7 +75,7 @@ class Report:
 async def reconcile(
     payments_db: asyncpg.Pool,
     ledger_db: asyncpg.Pool,
-    provider_charges: list[dict] | None,
+    statement: dict | None,
     grace_s: float = 30,
     stuck_after_s: float = 120,
 ) -> Report:
@@ -91,7 +96,7 @@ async def reconcile(
     # 2. Payments vs ledger.
     payments = await payments_db.fetch(
         f"""
-        SELECT id, status, amount_minor,
+        SELECT id, status, amount_minor, created_at,
                EXTRACT(EPOCH FROM now() - updated_at) AS since_update_s,
                EXTRACT(EPOCH FROM now() - created_at) AS age_s
         FROM payments WHERE created_at > now() - interval '{WINDOW}'
@@ -139,10 +144,15 @@ async def reconcile(
         r.flag(LEDGER_ORPHAN, pid, str(moved[pid]))
 
     # 3. Payments vs the provider's statement.
-    if provider_charges is not None:
-        provider = {uuid.UUID(c["payment_id"]): c for c in provider_charges}
+    # The statement covers a period (`since` onwards): only judge payments inside it.
+    if statement is not None:
+        since = datetime.fromisoformat(statement["since"])
+        provider = {uuid.UUID(c["payment_id"]): c for c in statement["charges"]}
         for p in payments:
             if p["since_update_s"] < grace_s:
+                continue
+            if p["created_at"] < since:
+                r.unverifiable_by_provider += 1
                 continue
             charge = provider.get(p["id"])
             if p["status"] == "SETTLED" and charge is None:

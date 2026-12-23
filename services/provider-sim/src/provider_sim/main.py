@@ -58,6 +58,9 @@ class Sim:
         self.config = config or SimConfig()
         self.rng = random.Random(self.config.seed)  # noqa: S311 (simulation, not crypto)
         self.charges: dict[str, dict] = {}
+        # The statement only covers charges since this moment (state is in memory,
+        # so a restart starts a new statement). The reconciler needs to know that.
+        self.since = datetime.now(UTC)
         self.stats = {"callbacks_sent": 0, "duplicates_sent": 0, "callbacks_lost": 0}
         # asyncio only keeps WEAK references to tasks: without this set, a
         # pending callback task could be garbage-collected and silently vanish.
@@ -164,8 +167,12 @@ def create_app(send_callback: SendCallback | None = None) -> FastAPI:
 
     @app.get("/settlements")
     async def settlements():
-        """The provider's statement of every charge, for reconciliation."""
-        return list(sim().charges.values())
+        """The provider's statement: every charge since `since`, for reconciliation.
+
+        Like a real settlement file, it covers a PERIOD. Payments older than
+        that period can't be checked against it (and must not be flagged).
+        """
+        return {"since": sim().since.isoformat(), "charges": list(sim().charges.values())}
 
     @app.get("/admin/config")
     async def get_config():

@@ -2,3 +2,10 @@
 # successful build + scan on main; Argo CD deploys whatever is here.
 image:
   tag: sha-0296e2f
+
+# Laptop budget (6.8 GiB host): one replica each. HA behaviour (2 replicas,
+# PDBs, zero-downtime rollout) was proven in Phase 3; the chart default stays 2.
+components:
+  payments-api: {replicas: 1}
+  payments-processor: {replicas: 1}
+  ledger-worker: {replicas: 1}

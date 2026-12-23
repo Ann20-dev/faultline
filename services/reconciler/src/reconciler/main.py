@@ -39,6 +39,10 @@ SUSPENSE = Gauge("faultline_ledger_suspense_minor", "Money currently in flight")
 ISSUES = Gauge("faultline_reconciler_issues", "Payments failing a check", ["kind"])
 BY_STATUS = Gauge("faultline_payments", "Payments in the window, by status", ["status"])
 PROVIDER_UP = Gauge("faultline_reconciler_provider_reachable", "1 if /settlements was readable")
+UNVERIFIABLE = Gauge(
+    "faultline_reconciler_unverifiable_by_provider",
+    "Payments older than the provider's statement period (not checkable)",
+)
 LAST_SUCCESS = Gauge("faultline_reconciler_last_success_timestamp_seconds", "Unix time")
 DURATION = Histogram("faultline_reconciler_run_seconds", "Time for one reconciliation run")
 
@@ -52,11 +56,12 @@ def export(report: Report, provider_ok: bool) -> None:
         ISSUES.labels(kind).set(report.issues.get(kind, 0))
     for status in ("ACCEPTED", "PROCESSING", "SETTLED", "FAILED"):
         BY_STATUS.labels(status).set(report.payments_by_status.get(status, 0))
+    UNVERIFIABLE.set(report.unverifiable_by_provider)
     PROVIDER_UP.set(1 if provider_ok else 0)
     LAST_SUCCESS.set(time.time())
 
 
-async def fetch_provider(http: httpx.AsyncClient) -> list[dict] | None:
+async def fetch_provider(http: httpx.AsyncClient) -> dict | None:
     try:
         r = await http.get("/settlements")
         r.raise_for_status()

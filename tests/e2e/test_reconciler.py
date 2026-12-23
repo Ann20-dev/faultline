@@ -95,3 +95,18 @@ async def test_reconciler_cannot_write(system, auditor):
 
 async def _quiet(system) -> bool:
     return await system.bal("system:suspense") == 0
+
+
+async def test_payments_older_than_the_provider_statement_are_not_flagged(system, auditor):
+    """Regression (Phase 4 rollback drill): provider-sim restarted, forgot its
+    charges, and the reconciler flagged 25 healthy payments as
+    settled_unknown_to_provider. A statement covers a period; judge only inside it."""
+    pid = await system.pay(300)
+    assert await system.final(pid) == "SETTLED"
+    await system.pump(lambda: settled(system))
+    await system.provider_http.post("/admin/reset")  # = provider restart
+
+    report = await auditor()
+
+    assert report.ok, report.as_dict()
+    assert report.unverifiable_by_provider == 1
