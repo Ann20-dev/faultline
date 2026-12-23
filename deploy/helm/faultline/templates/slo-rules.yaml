@@ -1,4 +1,4 @@
-{{- if .Values.telemetry.podMonitor }}
+{{- if and .Values.telemetry.podMonitor (.Capabilities.APIVersions.Has "monitoring.coreos.com/v1") }}
 {{- /*
 SLOs and alerts. Two different kinds of objective:
 

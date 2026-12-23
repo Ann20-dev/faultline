@@ -1,4 +1,4 @@
-{{- if .Values.telemetry.podMonitor }}
+{{- if and .Values.telemetry.podMonitor (.Capabilities.APIVersions.Has "monitoring.coreos.com/v1") }}
 # Tells the Prometheus Operator: scrape /metrics on every FaultLine pod that has
 # the scrape label. Pods (not Services) because the workers have no Service of
 # their own, and we want per-pod series (one bad replica must be visible).
