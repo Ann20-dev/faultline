@@ -54,6 +54,7 @@ spec:
             {{- include "faultline.env" $ctx | indent 12 }}
             {{- with $.Values.telemetry.otlpEndpoint }}
             - { name: OTEL_EXPORTER_OTLP_ENDPOINT, value: {{ . | quote }} }
+            - { name: OTEL_PYTHON_EXCLUDED_URLS, value: "healthz,readyz,metrics" } # probes/scrapes aren't user work
             {{- end }}
           resources: {{- toYaml ($c.resources | default $.Values.resources) | nindent 12 }}
           securityContext:

@@ -20,6 +20,10 @@ if ! kind get clusters | grep -qx "$CLUSTER"; then
   kind create cluster --config deploy/kind/cluster.yaml
 fi
 kubectl config use-context "kind-$CLUSTER" >/dev/null
+# Hard memory cap on the node container: if the cluster overshoots, the kernel
+# OOM-kills pods INSIDE kind instead of the editor/browser on the host
+# (docs/adr/0008). Raise it only if `free -m` shows room.
+docker update --memory "${KIND_MEMORY:-3584m}" --memory-swap "${KIND_MEMORY:-3584m}" "$CLUSTER-control-plane" >/dev/null
 
 step "Calico (CNI + NetworkPolicy enforcement)"
 kubectl apply --server-side -f \
@@ -51,3 +55,4 @@ step "Ready"
 kubectl -n argocd get applications
 echo "Argo CD UI: https://127.0.0.1:8443  (user admin, password: make argocd-password)"
 echo "payments-api: http://127.0.0.1:8081   provider-sim: :8082   reconciler: :8083"
+echo "Monitoring (host): make mon-up -> Grafana http://127.0.0.1:3000"
