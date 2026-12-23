@@ -4,9 +4,11 @@
 # measured every 20s while the canary runs; failureLimit 1 = two bad readings
 # (one could be noise) abort the rollout.
 #
-# Every query ends in `or vector(0)`: no traffic yet means "no evidence of a
-# problem", not an error. (Known limit: a canary that gets NO traffic passes.
-# Production adds synthetic traffic or a minimum-request-count check.)
+# Quality queries end in `or vector(0)` (no traffic in that 1m = nothing bad seen),
+# so `canary-traffic` is what makes that safe: NO EVIDENCE, NO PROMOTION.
+# (Learned the hard way, Phase 6 drill 1: HTTP keep-alive pinned all load to the
+# old pods, the canary saw ~0 requests, every quality check read 0, and a version
+# failing 30% of payments was promoted.)
 apiVersion: argoproj.io/v1alpha1
 kind: AnalysisTemplate
 metadata:
@@ -16,6 +18,18 @@ spec:
   args:
     - name: canary-hash
   metrics:
+    - name: canary-traffic
+      # Measured once, after the canary has had time to be used: did enough
+      # payment submissions reach the NEW pods for the other checks to mean anything?
+      initialDelay: {{ $a.trafficAfter }}
+      count: 1
+      failureLimit: 0
+      successCondition: result[0] >= {{ $a.minRequests }}
+      provider:
+        prometheus:
+          address: {{ $a.prometheus }}
+          query: |
+            sum(increase(faultline_http_requests_total{component="payments-api",revision="{{`{{args.canary-hash}}`}}",route="/payments",method="POST"}[{{ $a.trafficAfter }}])) or vector(0)
     - name: error-rate
       interval: 20s
       failureLimit: 1

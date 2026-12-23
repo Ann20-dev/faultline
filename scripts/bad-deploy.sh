@@ -9,6 +9,7 @@
 #   4. we record when the analysis aborts the rollout (or not!)
 #   5. `git revert` of that commit restores the stable version, through Git
 # Output: .drills/bad-deploy-<fault>-<time>.json. Every number is measured.
+# Don't run it under `timeout`: the snap kubectl loses its stdout there.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 FAULT="${1:-errors}"
@@ -31,8 +32,15 @@ STABLE=$(phase | cut -d/ -f3); echo "stable revision: $STABLE"
 step "Steady traffic (5 payments/s)"
 set -a; . ./.env; set +a
 kubectl -n faultline-data port-forward svc/pg-rw 55433:5432 >/dev/null 2>&1 & PF=$!
-LOAD=""
-cleanup() { [ -n "$LOAD" ] && kill "$LOAD" 2>/dev/null; kill $PF 2>/dev/null || true; }
+LOAD=""; BAD=""; REVERTED=""
+cleanup() {
+  [ -n "$LOAD" ] && kill "$LOAD" 2>/dev/null
+  kill $PF 2>/dev/null || true
+  # Safety net: never leave the bad version in Git, whatever made us exit.
+  if [ -n "$BAD" ] && [ -z "$REVERTED" ]; then
+    echo "!! exiting early: reverting $BAD"; git revert --no-edit "$BAD" >/dev/null && push && refresh
+  fi
+}
 trap cleanup EXIT
 sleep 3
 LEDGER_DATABASE_URL="postgresql://ledger:${LEDGER_DB_PASSWORD}@127.0.0.1:55433/ledger" \
@@ -68,7 +76,7 @@ for m in ar["status"].get("metricResults", []):
 PY
 
 step "Rollback through Git: git revert"
-git revert --no-edit "$BAD" >/dev/null; push; refresh; R0=$(date +%s)
+git revert --no-edit "$BAD" >/dev/null; push; refresh; REVERTED=1; R0=$(date +%s)
 until [[ "$(phase)" == Healthy/false/"$STABLE" ]]; do sleep 3; [ $(( $(date +%s) - R0 )) -gt 300 ] && break; done
 restored=$(( $(date +%s) - R0 )); echo "  stable again after ${restored}s: $(phase)"
 sleep 15 # let traffic show the recovery

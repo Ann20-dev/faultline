@@ -1,0 +1,53 @@
+{{- if .Values.synthetic.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: synthetic-traffic
+  labels: { app.kubernetes.io/name: synthetic-traffic, app.kubernetes.io/part-of: faultline }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: synthetic-traffic }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: synthetic-traffic, app.kubernetes.io/part-of: faultline }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: probe
+          image: {{ .Values.synthetic.image }}
+          command: [sh, -c]
+          args:
+            - |
+              # busybox wget opens a NEW connection every time (no keep-alive).
+              while true; do
+                wget -q -O /dev/null -T 5 \
+                  --header "Content-Type: application/json" \
+                  --header "Idempotency-Key: synthetic-$(date +%s)-$RANDOM$RANDOM" \
+                  --post-data '{"payer":"wallet:synthetic","payee":"merchant:synthetic","amount_minor":100,"currency":"KES"}' \
+                  http://payments-api:8000/payments || echo "probe failed $(date -u +%FT%TZ)"
+                sleep {{ .Values.synthetic.intervalSeconds }}
+              done
+          resources: { requests: { cpu: 5m, memory: 4Mi }, limits: { memory: 16Mi } }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: synthetic-traffic }
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: synthetic-traffic }
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to:
+        - podSelector: { matchLabels: { app.kubernetes.io/name: payments-api } }
+      ports: [{ port: 8000 }]
+{{- end }}

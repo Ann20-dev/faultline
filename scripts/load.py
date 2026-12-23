@@ -44,7 +44,11 @@ async def main() -> dict:
     rng = random.Random()  # noqa: S311 (traffic shape, not crypto)
     start = time.time()
 
-    async with httpx.AsyncClient(timeout=10) as http:
+    # No keep-alive: like thousands of phones, each request is its own connection.
+    # (Kubernetes Services balance CONNECTIONS; one pooled connection would pin
+    # all traffic to one pod and a replica-ratio canary would see none of it.)
+    limits = httpx.Limits(max_keepalive_connections=0)
+    async with httpx.AsyncClient(timeout=10, limits=limits) as http:
         await http.put(f"{PROVIDER}/admin/config", json={})  # defaults = no chaos
 
         async def one() -> None:
