@@ -74,3 +74,15 @@ def test_trace_id_is_added_to_json_logs():
         "trace_id": f"{span.get_span_context().trace_id:032x}",
     }
     assert plain.msg == "not json"
+
+
+def test_sampler_drops_background_polling_but_keeps_requests():
+    from opentelemetry.sdk.trace.sampling import Decision
+    from opentelemetry.trace import SpanKind
+
+    from faultline_common.telemetry import DropBackgroundPolling
+
+    s = DropBackgroundPolling()
+    assert s.should_sample(None, 1, "SELECT", SpanKind.CLIENT).decision == Decision.DROP
+    for kind in (SpanKind.SERVER, SpanKind.CONSUMER, SpanKind.PRODUCER, SpanKind.INTERNAL):
+        assert s.should_sample(None, 1, "x", kind).decision == Decision.RECORD_AND_SAMPLE

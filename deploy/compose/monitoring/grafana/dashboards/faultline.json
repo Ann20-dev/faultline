@@ -756,7 +756,7 @@
    "targets": [
     {
      "refId": "A",
-     "expr": "sum by (component) (up{job=\"faultline\"})",
+     "expr": "sum by (component) (up{job=~\".*faultline\"})",
      "legendFormat": "{{component}}",
      "datasource": {
       "type": "prometheus",

@@ -14,6 +14,7 @@ import logging
 import os
 
 from opentelemetry import context, propagate, trace
+from opentelemetry.sdk.trace.sampling import Decision, Sampler, SamplingResult
 from opentelemetry.trace import SpanKind
 
 _tracer = trace.get_tracer("faultline")
@@ -29,8 +30,12 @@ def setup(service_name: str) -> bool:
     from opentelemetry.sdk.resources import Resource
     from opentelemetry.sdk.trace import TracerProvider
     from opentelemetry.sdk.trace.export import BatchSpanProcessor
+    from opentelemetry.sdk.trace.sampling import ParentBased
 
-    provider = TracerProvider(resource=Resource.create({"service.name": service_name}))
+    provider = TracerProvider(
+        resource=Resource.create({"service.name": service_name}),
+        sampler=ParentBased(root=DropBackgroundPolling()),
+    )
     provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))  # endpoint from env
     trace.set_tracer_provider(provider)
     AsyncPGInstrumentor().instrument()  # a span per SQL statement
@@ -38,6 +43,25 @@ def setup(service_name: str) -> bool:
     for handler in logging.getLogger().handlers:
         handler.addFilter(TraceIdFilter())
     return True
+
+
+class DropBackgroundPolling(Sampler):
+    """Root-span sampler: drop a trace that STARTS with a client call.
+
+    A SQL query or HTTP call with no parent span is background polling (outbox
+    relays, sweeper, reconciler) several times a second; it would bury the
+    payment traces. Real work starts with a SERVER span (HTTP request) or a
+    CONSUMER span (NATS message), and those are always kept. Children follow
+    their parent's decision (ParentBased), so a kept trace is kept whole.
+    """
+
+    def should_sample(self, parent_context, trace_id, name, kind=None, attributes=None,
+                      links=None, trace_state=None) -> SamplingResult:  # fmt: skip
+        decision = Decision.DROP if kind == SpanKind.CLIENT else Decision.RECORD_AND_SAMPLE
+        return SamplingResult(decision, attributes if decision != Decision.DROP else None)
+
+    def get_description(self) -> str:
+        return "DropBackgroundPolling"
 
 
 class TraceIdFilter(logging.Filter):
