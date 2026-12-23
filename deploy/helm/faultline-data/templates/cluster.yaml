@@ -1,0 +1,25 @@
+# A CloudNativePG Postgres cluster. The operator creates the pods, a primary
+# service ({{ .Values.postgres.name }}-rw) that always points at the current
+# primary, and handles failover if the primary dies.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: {{ .Values.postgres.name }}
+spec:
+  instances: {{ .Values.postgres.instances }}
+  storage:
+    size: {{ .Values.postgres.storage }}
+  resources: {{- toYaml .Values.postgres.resources | nindent 4 }}
+  enableSuperuserAccess: true
+  superuserSecret:
+    name: {{ .Values.postgres.superuserSecret }}
+  bootstrap:
+    initdb:
+      database: payments
+      owner: payments
+      secret:
+        name: {{ .Values.postgres.ownerSecret }}
+  postgresql:
+    parameters:
+      shared_buffers: 64MB
+      max_connections: "100"

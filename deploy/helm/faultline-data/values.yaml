@@ -1,0 +1,17 @@
+postgres:
+  name: pg
+  instances: 1 # 2+ gives a standby for automatic failover (Phase 8 gameday)
+  storage: 1Gi
+  resources:
+    requests: { cpu: 100m, memory: 192Mi }
+    limits: { memory: 384Mi }
+  # Secrets are created outside git (make k8s-secrets locally, External Secrets on AWS)
+  superuserSecret: pg-superuser # kubernetes.io/basic-auth, username postgres
+  ownerSecret: pg-payments # kubernetes.io/basic-auth, username payments
+  rolesSecret: pg-roles # keys: ledger-password, reconciler-password
+
+bootstrapImage: postgres:18-alpine # only for psql in the bootstrap Job
+
+# Namespaces whose pods may reach the data layer
+appNamespace: faultline
+monitoringNamespace: monitoring

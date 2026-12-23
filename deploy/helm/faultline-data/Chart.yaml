@@ -1,0 +1,5 @@
+apiVersion: v2
+name: faultline-data
+description: FaultLine data layer - Postgres (CloudNativePG) roles, databases and network policies
+type: application
+version: 0.1.0

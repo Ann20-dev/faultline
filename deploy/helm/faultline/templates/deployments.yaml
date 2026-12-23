@@ -1,0 +1,119 @@
+{{- range $name, $c := .Values.components }}
+{{- $ctx := dict "root" $ "name" $name "c" $c }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  labels: {{- include "faultline.labels" $ctx | nindent 4 }}
+# Our code never calls the Kubernetes API: don't hand it a token it doesn't need.
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels: {{- include "faultline.labels" $ctx | nindent 4 }}
+spec:
+  replicas: {{ $c.replicas }}
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels: {{- include "faultline.selector" $ctx | nindent 6 }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0 # never go below the desired count during a deploy
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        {{- include "faultline.labels" $ctx | nindent 8 }}
+        {{- range $c.clients }}
+        faultline.dev/{{ . }}-client: "true"
+        {{- end }}
+    spec:
+      serviceAccountName: {{ $name }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: {{ $name }}
+          image: {{ include "faultline.image" $ctx }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          command: {{- toJson $c.command | nindent 12 }}
+          ports:
+            - { name: http, containerPort: {{ $c.port }} }
+          env:
+            {{- include "faultline.env" $ctx | indent 12 }}
+          resources: {{- toYaml ($c.resources | default $.Values.resources) | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          # startup: give the process time to boot and migrate before liveness counts
+          startupProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 2
+            failureThreshold: 30
+          # liveness: "am I hung?" -> restart. Must NOT depend on Postgres/NATS,
+          # or a database blip would restart every pod at once.
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          # readiness: "can I do my job right now?" -> no traffic / shown NOT READY
+          readinessProbe:
+            httpGet: { path: {{ $c.readinessPath | default (ternary "/readyz" "/healthz" (eq (int $c.port) 8080)) }}, port: http }
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 2
+          {{- if $c.public }}
+          lifecycle:
+            # On shutdown, keep serving for a few seconds while the Service
+            # endpoints update, so in-flight clients aren't dropped.
+            preStop:
+              exec: { command: [sleep, "5"] }
+          {{- end }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp # the root filesystem is read-only
+          emptyDir: { medium: Memory, sizeLimit: 16Mi }
+{{- if or $c.public (has $name (list "payments-api" "provider-sim" "reconciler")) }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: {{- include "faultline.labels" $ctx | nindent 4 }}
+spec:
+  type: {{ ternary "NodePort" "ClusterIP" (not (empty $c.nodePort)) }}
+  selector: {{- include "faultline.selector" $ctx | nindent 4 }}
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+      {{- with $c.nodePort }}
+      nodePort: {{ . }}
+      {{- end }}
+{{- end }}
+{{- if gt (int $c.replicas) 1 }}
+---
+# A voluntary disruption (node drain, cluster upgrade) may never take away the
+# last running copy.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+  labels: {{- include "faultline.labels" $ctx | nindent 4 }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {{- include "faultline.selector" $ctx | nindent 6 }}
+{{- end }}
+{{- end }}

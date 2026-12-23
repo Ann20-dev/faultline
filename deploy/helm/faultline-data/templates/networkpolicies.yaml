@@ -1,0 +1,48 @@
+# Data namespace: nothing may connect in unless listed here.
+# (Egress is left open here: the CNPG instance manager must talk to the
+# Kubernetes API server, whose address varies by cluster. Trade-off noted in ADR.)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: default-deny-ingress }
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: postgres-ingress }
+spec:
+  podSelector:
+    matchLabels: { cnpg.io/cluster: {{ .Values.postgres.name }} }
+  policyTypes: [Ingress]
+  ingress:
+    - from: # app pods that declare they need Postgres
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ .Values.appNamespace }} } }
+          podSelector: { matchLabels: { faultline.dev/postgres-client: "true" } }
+      ports: [{ port: 5432 }]
+    - from: # replication between instances, and the bootstrap job
+        - podSelector: { matchLabels: { cnpg.io/cluster: {{ .Values.postgres.name }} } }
+        - podSelector: { matchLabels: { app.kubernetes.io/name: db-bootstrap } }
+      ports: [{ port: 5432 }]
+    - from: # the operator checks instance status
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: cnpg-system } }
+      ports: [{ port: 8000 }]
+    - from: # metrics
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ .Values.monitoringNamespace }} } }
+      ports: [{ port: 9187 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: nats-ingress }
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: nats }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ .Values.appNamespace }} } }
+          podSelector: { matchLabels: { faultline.dev/nats-client: "true" } }
+      ports: [{ port: 4222 }]
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ .Values.monitoringNamespace }} } }
+      ports: [{ port: 8222 }, { port: 7777 }]

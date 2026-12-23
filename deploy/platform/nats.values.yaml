@@ -1,0 +1,21 @@
+# NATS with JetStream, single replica (a laptop). In production: config.cluster
+# enabled with 3 replicas so JetStream can survive losing a node.
+config:
+  jetstream:
+    enabled: true
+    fileStore:
+      pvc:
+        size: 1Gi
+    memoryStore:
+      enabled: false
+  monitor:
+    enabled: true # :8222, for Prometheus later
+container:
+  merge:
+    resources:
+      requests: { cpu: 50m, memory: 64Mi }
+      limits: { memory: 256Mi }
+reloader:
+  enabled: false # config never changes at runtime here; saves a container
+natsBox:
+  enabled: false # debugging toolbox pod; not needed (saves ~30 MB)

@@ -17,11 +17,10 @@ import httpx
 from faultline_common.db import create_pool
 from ledger_worker.ledger import fund_wallet
 
-API, PROVIDER, RECONCILER = (
-    "http://127.0.0.1:8001",
-    "http://127.0.0.1:8002",
-    "http://127.0.0.1:8003",
-)
+# Compose defaults (8001-8003); the kind cluster maps the same services to 8081-8083.
+API = os.environ.get("DEMO_API", "http://127.0.0.1:8001")
+PROVIDER = os.environ.get("DEMO_PROVIDER", "http://127.0.0.1:8002")
+RECONCILER = os.environ.get("DEMO_RECONCILER", "http://127.0.0.1:8003")
 WALLETS = ["wallet:alice", "wallet:bob", "wallet:carol"]
 MERCHANTS = ["merchant:duka", "merchant:mama-mboga"]
 CHAOS = {

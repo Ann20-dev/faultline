@@ -1,0 +1,6 @@
+apiVersion: v2
+name: faultline
+description: FaultLine application - payments-api, relays, workers, provider-sim, reconciler
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

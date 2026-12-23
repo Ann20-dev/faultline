@@ -1,0 +1,5 @@
+# CloudNativePG operator: runs Postgres clusters declared as `Cluster` resources
+# (replicas, automatic failover, switchover, backups).
+resources:
+  requests: { cpu: 50m, memory: 64Mi }
+  limits: { memory: 256Mi }

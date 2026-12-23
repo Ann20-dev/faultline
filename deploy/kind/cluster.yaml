@@ -1,0 +1,21 @@
+# Single-node kind cluster sized for a 7 GB laptop.
+# Host ports are fixed at creation time, so every UI we'll need is mapped now,
+# all on 127.0.0.1 only. Services expose matching NodePorts.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: faultline
+networking:
+  # Replace kind's default CNI (kindnet) with Calico: in testing, kindnet
+  # enforced egress policies for DNS but NOT for direct pod-to-pod TCP, so a
+  # "deny all egress" pod could still reach other pods. Calico enforces both.
+  disableDefaultCNI: true
+  podSubnet: 192.168.0.0/16 # Calico's default pool
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      - { containerPort: 30081, hostPort: 8081, listenAddress: 127.0.0.1 } # payments-api
+      - { containerPort: 30082, hostPort: 8082, listenAddress: 127.0.0.1 } # provider-sim (admin)
+      - { containerPort: 30083, hostPort: 8083, listenAddress: 127.0.0.1 } # reconciler
+      - { containerPort: 30030, hostPort: 3030, listenAddress: 127.0.0.1 } # grafana
+      - { containerPort: 30090, hostPort: 9090, listenAddress: 127.0.0.1 } # prometheus
+      - { containerPort: 30443, hostPort: 8443, listenAddress: 127.0.0.1 } # argo cd

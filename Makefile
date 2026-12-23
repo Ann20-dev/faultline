@@ -8,7 +8,7 @@ LOAD_ENV := set -a && . ./.env && set +a
 
 APPS := payments-api payments-relay payments-processor ledger-worker ledger-relay provider-sim reconciler
 
-.PHONY: help tools hooks env build up infra down reset logs test demo lint fmt
+.PHONY: help tools hooks env build up infra down reset logs test demo kind-up kind-down kind-demo netpol-test lint fmt
 
 help: ## Show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -54,6 +54,24 @@ demo: up ## Send real payments through the running stack, with provider chaos
 	@$(LOAD_ENV) && \
 	LEDGER_DATABASE_URL="postgresql://ledger:$${LEDGER_DB_PASSWORD}@127.0.0.1:55432/ledger" \
 	  $(UV) run python scripts/demo.py
+
+# ---------------- Kubernetes (kind) ----------------
+KIND_DEMO_ENV = DEMO_API=http://127.0.0.1:8081 DEMO_PROVIDER=http://127.0.0.1:8082 DEMO_RECONCILER=http://127.0.0.1:8083
+
+kind-up: env ## Create the kind cluster and deploy everything (TAG=sha-xxxxxxx to pick images)
+	./scripts/kind-up.sh
+
+kind-down: ## Delete the kind cluster
+	kind delete cluster --name faultline
+
+kind-demo: ## Run the demo against the kind cluster
+	@$(LOAD_ENV) && \
+	(kubectl -n faultline-data port-forward svc/pg-rw 55433:5432 >/dev/null 2>&1 & echo $$! > .pf.pid) && sleep 3 && \
+	$(KIND_DEMO_ENV) LEDGER_DATABASE_URL="postgresql://ledger:$${LEDGER_DB_PASSWORD}@127.0.0.1:55433/ledger" \
+	  $(UV) run python scripts/demo.py; status=$$?; kill $$(cat .pf.pid) 2>/dev/null; rm -f .pf.pid; exit $$status
+
+netpol-test: ## Prove NetworkPolicies: allowed paths open, everything else blocked
+	./scripts/netpol-test.sh
 
 lint: ## Lint and format-check
 	$(UV) run ruff check .

@@ -1,0 +1,80 @@
+image:
+  registry: ghcr.io/ann20-dev
+  prefix: faultline-
+  tag: dev # GitOps sets this to an immutable sha-xxxxxxx tag
+  pullPolicy: IfNotPresent
+
+data:
+  postgresHost: pg-rw.faultline-data.svc.cluster.local # CNPG: always the current primary
+  natsUrl: nats://nats.faultline-data.svc.cluster.local:4222
+
+secretName: faultline-secrets # created outside git
+monitoringNamespace: monitoring
+
+resources:
+  requests: { cpu: 25m, memory: 64Mi }
+  limits: { memory: 160Mi } # no CPU limit: throttling hurts latency; requests reserve CPU
+
+# Every process FaultLine runs. One Deployment each, from one template.
+#   clients:  data-layer services it needs (adds the labels the data policies allow)
+#   calls:    other components it sends HTTP to (=> egress here, ingress there)
+#   public:   reachable from outside the namespace (NodePort locally, load balancer on AWS)
+components:
+  payments-api:
+    image: payments-api
+    command: [uvicorn, payments_api.main:app, --host, 0.0.0.0, --port, "8000"]
+    replicas: 2
+    port: 8000
+    readinessPath: /readyz
+    env: payments
+    clients: [postgres]
+    public: true
+    nodePort: 30081
+  payments-relay:
+    image: payments-api
+    command: [python, -m, payments_api.relay]
+    replicas: 1
+    port: 8080
+    env: payments
+    clients: [postgres, nats]
+  payments-processor:
+    image: payments-api
+    command: [python, -m, payments_api.processor]
+    replicas: 2
+    port: 8080
+    env: payments
+    clients: [postgres, nats]
+    calls: [provider-sim]
+  ledger-worker:
+    image: ledger-worker
+    command: [python, -m, ledger_worker.worker]
+    replicas: 2
+    port: 8080
+    env: ledger
+    clients: [postgres, nats]
+  ledger-relay:
+    image: ledger-worker
+    command: [python, -m, ledger_worker.relay]
+    replicas: 1
+    port: 8080
+    env: ledger
+    clients: [postgres, nats]
+  provider-sim:
+    image: provider-sim
+    command: [uvicorn, provider_sim.main:app, --host, 0.0.0.0, --port, "8000"]
+    replicas: 1 # in-memory state: must stay at 1
+    port: 8000
+    env: provider
+    calls: [payments-api] # callbacks
+    public: true # admin API, for the gameday
+    nodePort: 30082
+  reconciler:
+    image: reconciler
+    command: [uvicorn, reconciler.main:app, --host, 0.0.0.0, --port, "8000"]
+    replicas: 1
+    port: 8000
+    env: reconciler
+    clients: [postgres]
+    calls: [provider-sim]
+    public: true
+    nodePort: 30083

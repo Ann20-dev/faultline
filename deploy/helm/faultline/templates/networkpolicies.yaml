@@ -1,0 +1,64 @@
+# Zero trust inside the namespace: every pod starts with NO network access in
+# or out. Each component then gets exactly the paths declared in values.yaml.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: default-deny-all }
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: allow-dns }
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
+          podSelector: { matchLabels: { k8s-app: kube-dns } }
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+{{- range $name, $c := .Values.components }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: {{ $name }} }
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: {{ $name }} }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    {{- if $c.public }}
+    - ports: [{ port: {{ $c.port }} }] # from anywhere: this is an edge service
+    {{- else }}
+    - from: # Prometheus scraping /metrics
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ $.Values.monitoringNamespace }} } }
+      ports: [{ port: {{ $c.port }} }]
+    {{- end }}
+    {{- /* callers: every component that lists this one under `calls` */}}
+    {{- range $other, $oc := $.Values.components }}
+    {{- if has $name ($oc.calls | default list) }}
+    - from:
+        - podSelector: { matchLabels: { app.kubernetes.io/name: {{ $other }} } }
+      ports: [{ port: {{ $c.port }} }]
+    {{- end }}
+    {{- end }}
+  egress:
+    {{- if has "postgres" ($c.clients | default list) }}
+    - to:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: faultline-data } }
+          podSelector: { matchLabels: { cnpg.io/cluster: pg } }
+      ports: [{ port: 5432 }]
+    {{- end }}
+    {{- if has "nats" ($c.clients | default list) }}
+    - to:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: faultline-data } }
+          podSelector: { matchLabels: { app.kubernetes.io/name: nats } }
+      ports: [{ port: 4222 }]
+    {{- end }}
+    {{- range ($c.calls | default list) }}
+    - to:
+        - podSelector: { matchLabels: { app.kubernetes.io/name: {{ . }} } }
+      ports: [{ port: {{ (index $.Values.components .).port }} }]
+    {{- end }}
+{{- end }}
