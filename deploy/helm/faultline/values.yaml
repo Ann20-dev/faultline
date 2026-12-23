@@ -11,6 +11,11 @@ data:
 secretName: faultline-secrets # created outside git
 monitoringNamespace: monitoring
 
+telemetry:
+  # Traces go to the OpenTelemetry Collector (OTLP/HTTP). "" turns tracing off.
+  otlpEndpoint: http://otel-collector.monitoring.svc.cluster.local:4318
+  podMonitor: true # needs the Prometheus Operator CRDs (kube-prometheus-stack)
+
 resources:
   requests: { cpu: 25m, memory: 64Mi }
   limits: { memory: 160Mi } # no CPU limit: throttling hurts latency; requests reserve CPU
@@ -64,6 +69,7 @@ components:
     command: [uvicorn, provider_sim.main:app, --host, 0.0.0.0, --port, "8000"]
     replicas: 1 # in-memory state: must stay at 1
     port: 8000
+    metrics: false # an external party: we observe it from OUR side
     env: provider
     calls: [payments-api] # callbacks
     public: true # admin API, for the gameday
@@ -78,3 +84,26 @@ components:
     calls: [provider-sim]
     public: true
     nodePort: 30083
+
+# Service level objectives (30-day budgets). `$w` is replaced by each window.
+# Each is "bad events / all events" so one burn-rate rule fits all of them.
+slos:
+  - name: availability
+    objective: 0.995 # 99.5% of payment submissions get a non-5xx answer
+    description: POST /payments returned 5xx; clients must retry (idempotency keeps that safe).
+    bad: sum(rate(faultline_http_requests_total{route="/payments",method="POST",code=~"5.."}[$w]))
+    total: sum(rate(faultline_http_requests_total{route="/payments",method="POST"}[$w]))
+  - name: latency
+    objective: 0.99 # 99% of payment submissions answered within 300 ms
+    description: POST /payments slower than 300ms.
+    bad: |-
+      sum(rate(faultline_http_request_duration_seconds_count{route="/payments",method="POST"}[$w]))
+      - sum(rate(faultline_http_request_duration_seconds_bucket{route="/payments",method="POST",le="0.3"}[$w]))
+    total: sum(rate(faultline_http_request_duration_seconds_count{route="/payments",method="POST"}[$w]))
+  - name: completion
+    objective: 0.99 # 99% of accepted payments reach SETTLED/FAILED within 30 s
+    description: Payments taking over 30s to finish (provider slow, workers behind, or callbacks lost).
+    bad: |-
+      sum(rate(faultline_payment_completion_seconds_count[$w]))
+      - sum(rate(faultline_payment_completion_seconds_bucket{le="30"}[$w]))
+    total: sum(rate(faultline_payment_completion_seconds_count[$w]))

@@ -1,0 +1,17 @@
+# Tempo monolithic: one pod, traces on local disk, 12h retention.
+fullnameOverride: tempo
+tempo:
+  retention: 12h
+  receivers:
+    otlp:
+      protocols:
+        grpc: { endpoint: "0.0.0.0:4317" }
+        http: { endpoint: "0.0.0.0:4318" }
+  metricsGenerator:
+    # Turns spans into RED metrics + a service graph, pushed to Prometheus.
+    # Off: Prometheus would need its remote-write receiver, and RAM is tight.
+    enabled: false
+  resources: { requests: { cpu: 20m, memory: 64Mi }, limits: { memory: 256Mi } }
+  extraEnv:
+    - { name: GOMEMLIMIT, value: 220MiB }
+persistence: { enabled: true, size: 2Gi }

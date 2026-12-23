@@ -1,0 +1,101 @@
+{{- if .Values.telemetry.podMonitor }}
+{{- /*
+SLOs and alerts. Two different kinds of objective:
+
+1. ERROR-BUDGET SLOs (availability, latency, completion). Some failures are
+   allowed; we alert on how FAST the budget burns, not on single errors.
+   Multi-window, multi-burn-rate (Google SRE workbook, ch. 5):
+     page   : burn 14.4x for 1h (and still burning over 5m)  -> 2% of a 30d budget in 1h
+              burn 6x    for 6h (and still burning over 30m) -> 5% in 6h
+     ticket : burn 3x    for 1d (and 2h), 1x for 3d (and 6h)
+   The short window makes the alert STOP soon after the problem is fixed.
+
+2. ZERO-TOLERANCE invariants (the core promise). There is no budget for
+   losing or double-paying money: one violation pages immediately.
+*/ -}}
+{{- $windows := list "5m" "30m" "1h" "2h" "6h" "1d" "3d" }}
+{{- $burns := list (list "page" "14.4" "1h" "5m") (list "page" "6" "6h" "30m") (list "ticket" "3" "1d" "2h") (list "ticket" "1" "3d" "6h") }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: faultline-slos
+  labels: { app.kubernetes.io/part-of: faultline }
+spec:
+  groups:
+    {{- range $slo := .Values.slos }}
+    - name: slo-{{ $slo.name }}
+      rules:
+        {{- range $w := $windows }}
+        # error ratio over {{ $w }}: bad events / all events
+        - record: slo:error_ratio:rate{{ $w }}
+          labels: { slo: {{ $slo.name }} }
+          expr: |
+            (
+              {{ $slo.bad | replace "$w" $w | nindent 14 | trim }}
+            )
+            /
+            (
+              {{ $slo.total | replace "$w" $w | nindent 14 | trim }}
+            )
+        {{- end }}
+        {{- range $b := $burns }}
+        - alert: SLOBurn{{ $slo.name | camelcase }}{{ index $b 0 | camelcase }}{{ index $b 2 }}
+          expr: |
+            slo:error_ratio:rate{{ index $b 2 }}{slo="{{ $slo.name }}"} > ({{ index $b 1 }} * (1 - {{ $slo.objective }}))
+            and
+            slo:error_ratio:rate{{ index $b 3 }}{slo="{{ $slo.name }}"} > ({{ index $b 1 }} * (1 - {{ $slo.objective }}))
+          labels: { severity: {{ index $b 0 }}, slo: {{ $slo.name }} }
+          annotations:
+            summary: "{{ $slo.name }} SLO burning {{ index $b 1 }}x budget ({{ index $b 2 }}/{{ index $b 3 }})"
+            description: {{ $slo.description | quote }}
+        {{- end }}
+    {{- end }}
+
+    - name: core-promise
+      rules:
+        - alert: CorePromiseBroken
+          expr: min(faultline_core_promise_ok) == 0
+          for: 1m # one reconciler run can see a transient state; two cannot
+          labels: { severity: page }
+          annotations:
+            summary: "Core promise violated: {{`{{ $value }}`}} (see reconciler /report)"
+            description: A payment was lost, paid twice, or the ledger is out of balance.
+        - alert: LedgerOutOfBalance
+          expr: max(abs(faultline_ledger_total_minor)) != 0 or max(faultline_ledger_unbalanced_transactions) > 0
+          labels: { severity: page }
+          annotations:
+            summary: Ledger does not sum to zero (money created or destroyed)
+        - alert: ReconcilerStale
+          expr: time() - max(faultline_reconciler_last_success_timestamp_seconds) > 60 or absent(faultline_reconciler_last_success_timestamp_seconds)
+          for: 1m
+          labels: { severity: page }
+          annotations:
+            summary: Reconciler has not completed a run for >60s; the core promise is UNVERIFIED
+        - alert: ProviderStatementUnavailable
+          expr: max(faultline_reconciler_provider_reachable) == 0
+          for: 5m
+          labels: { severity: ticket }
+          annotations:
+            summary: Reconciler cannot read the provider statement; provider checks are skipped
+
+    - name: pipeline
+      rules:
+        - alert: OutboxLagging
+          expr: max by (component) (faultline_outbox_oldest_age_seconds) > 30
+          for: 2m
+          labels: { severity: page }
+          annotations:
+            summary: "{{`{{ $labels.component }}`}} outbox oldest event is {{`{{ $value | humanizeDuration }}`}} old (relay or NATS down?)"
+        - alert: EventHandlerErrors
+          expr: sum by (component, subject) (rate(faultline_event_errors_total[5m])) > 0.1
+          for: 5m
+          labels: { severity: ticket }
+          annotations:
+            summary: "{{`{{ $labels.component }}`}} failing to handle {{`{{ $labels.subject }}`}} (messages are redelivered, not lost)"
+        - alert: FaultlineTargetDown
+          expr: up{job=~".*faultline.*"} == 0
+          for: 2m
+          labels: { severity: ticket }
+          annotations:
+            summary: "{{`{{ $labels.component }}`}} pod {{`{{ $labels.pod }}`}} is not scrapeable"
+{{- end }}

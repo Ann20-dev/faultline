@@ -1,0 +1,92 @@
+# kube-prometheus-stack (wave -2: its CRDs must exist before the app's PodMonitor), trimmed for a 6.8 GiB laptop. Kept: Prometheus Operator
+# (PodMonitor/PrometheusRule CRDs), Prometheus, Alertmanager, Grafana,
+# kube-state-metrics (pod restarts, rollout status), kubelet/cAdvisor
+# (container CPU + memory). Dropped: node-exporter (kind's "node" is a
+# container) and control-plane scrapes (not reachable on kind, and costly).
+fullnameOverride: kps
+crds: { enabled: true }
+defaultRules: { create: false } # ~150 generic rules; we ship our own SLO rules with the app
+defaultDashboardsEnabled: false # most target the components disabled below; we ship our own
+
+kubeApiServer: { enabled: false }
+kubeControllerManager: { enabled: false }
+kubeScheduler: { enabled: false }
+kubeEtcd: { enabled: false }
+kubeProxy: { enabled: false }
+coreDns: { enabled: false }
+nodeExporter: { enabled: false }
+
+kubelet:
+  serviceMonitor:
+    # cAdvisor exports hundreds of series per container: keep only what we graph.
+    cAdvisorMetricRelabelings:
+      - sourceLabels: [__name__]
+        regex: container_(cpu_usage_seconds_total|memory_working_set_bytes|oom_events_total|cpu_cfs_throttled_periods_total|cpu_cfs_periods_total)
+        action: keep
+    probes: false
+
+kube-state-metrics:
+  resources: { requests: { cpu: 10m, memory: 32Mi }, limits: { memory: 96Mi } }
+
+prometheusOperator:
+  resources: { requests: { cpu: 10m, memory: 48Mi }, limits: { memory: 128Mi } }
+
+prometheus:
+  service: { type: NodePort, nodePort: 30090 }
+  prometheusSpec:
+    scrapeInterval: 15s
+    evaluationInterval: 15s
+    retention: 12h
+    retentionSize: 1GB
+    # Pick up PodMonitors/PrometheusRules from every namespace, not only
+    # those labelled with this Helm release.
+    podMonitorSelectorNilUsesHelmValues: false
+    serviceMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    resources: { requests: { cpu: 50m, memory: 192Mi }, limits: { memory: 512Mi } }
+
+alertmanager:
+  alertmanagerSpec:
+    resources: { requests: { cpu: 5m, memory: 24Mi }, limits: { memory: 64Mi } }
+  config:
+    route:
+      receiver: "null"
+      group_by: [alertname, slo]
+      routes:
+        - { matchers: ['alertname = "Watchdog"'], receiver: "null" }
+    receivers:
+      # A real setup routes severity=page to PagerDuty/Opsgenie and
+      # severity=ticket to a queue. Locally: look at the Alertmanager UI.
+      - name: "null"
+
+grafana:
+  service: { type: NodePort, nodePort: 30030 }
+  adminUser: admin # password: random, in Secret kps-grafana (make grafana-password)
+  persistence: { enabled: false } # dashboards are provisioned from Git
+  resources: { requests: { cpu: 20m, memory: 96Mi }, limits: { memory: 256Mi } }
+  sidecar:
+    resources: { requests: { cpu: 5m, memory: 32Mi }, limits: { memory: 80Mi } }
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      searchNamespace: ALL
+    datasources:
+      enabled: true
+  additionalDataSources:
+    - name: Loki
+      uid: loki
+      type: loki
+      url: http://loki.monitoring.svc.cluster.local:3100
+      jsonData:
+        derivedFields: # a trace_id in a log line becomes a link to the trace
+          - { name: trace_id, matcherType: label, matcherRegex: trace_id, datasourceUid: tempo, url: "$${__value.raw}" }
+    - name: Tempo
+      uid: tempo
+      type: tempo
+      url: http://tempo.monitoring.svc.cluster.local:3200
+      jsonData:
+        tracesToLogsV2: { datasourceUid: loki, tags: [{ key: service.name, value: service_name }], spanStartTimeShift: "-2m", spanEndTimeShift: "2m" }
+        serviceMap: { datasourceUid: prometheus }
+        nodeGraph: { enabled: true }
+  grafana.ini:
+    analytics: { check_for_updates: false, reporting_enabled: false }

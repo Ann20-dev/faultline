@@ -8,7 +8,7 @@ LOAD_ENV := set -a && . ./.env && set +a
 
 APPS := payments-api payments-relay payments-processor ledger-worker ledger-relay provider-sim reconciler
 
-.PHONY: help tools hooks env build up infra down reset logs test demo kind-up kind-down kind-demo argocd-password netpol-test lint fmt
+.PHONY: help tools hooks env build up infra down reset logs test demo kind-up kind-down kind-demo argocd-password netpol-test lint fmt rules-test grafana-password
 
 help: ## Show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -83,3 +83,12 @@ lint: ## Lint and format-check
 fmt: ## Auto-format
 	$(UV) run ruff format .
 	$(UV) run ruff check --fix .
+
+PROMTOOL := docker run --rm -u $$(id -u) -v $(CURDIR)/.rules:/w:ro --entrypoint promtool quay.io/prometheus/prometheus:v3.9.1
+
+rules-test: ## Render the SLO/alert rules from the chart, then lint + unit-test them
+	@mkdir -p .rules && helm template x deploy/helm/faultline -s templates/slo-rules.yaml \
+	  | uv run --no-project --with pyyaml python -c "import sys,yaml; d=yaml.safe_load(sys.stdin); yaml.safe_dump({'groups': d['spec']['groups']}, sys.stdout)" > .rules/rules.yaml
+	@cp tests/prometheus/slo_test.yaml .rules/ && chmod -R a+r .rules
+	@$(PROMTOOL) check rules /w/rules.yaml
+	@$(PROMTOOL) test rules /w/slo_test.yaml

@@ -31,6 +31,9 @@ spec:
         {{- range $c.clients }}
         faultline.dev/{{ . }}-client: "true"
         {{- end }}
+        {{- if ne $c.metrics false }}
+        faultline.dev/scrape: "true"
+        {{- end }}
     spec:
       serviceAccountName: {{ $name }}
       automountServiceAccountToken: false
@@ -49,6 +52,9 @@ spec:
             - { name: http, containerPort: {{ $c.port }} }
           env:
             {{- include "faultline.env" $ctx | indent 12 }}
+            {{- with $.Values.telemetry.otlpEndpoint }}
+            - { name: OTEL_EXPORTER_OTLP_ENDPOINT, value: {{ . | quote }} }
+            {{- end }}
           resources: {{- toYaml ($c.resources | default $.Values.resources) | nindent 12 }}
           securityContext:
             allowPrivilegeEscalation: false

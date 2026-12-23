@@ -1,0 +1,61 @@
+# One OpenTelemetry Collector per node (DaemonSet), the single pipe for:
+#   logs:   tails /var/log/pods on its node -> adds k8s metadata -> Loki (OTLP)
+#   traces: apps send OTLP/HTTP here        -> adds k8s metadata -> Tempo
+# Apps only know "send OTLP to the collector": swapping Tempo for X-Ray or a
+# vendor later is a collector config change, not an app change.
+mode: daemonset
+fullnameOverride: otel-collector
+image:
+  repository: otel/opentelemetry-collector-k8s # the distribution built for Kubernetes
+command: { name: otelcol-k8s }
+
+presets:
+  logsCollection: { enabled: true, includeCollectorLogs: false }
+  kubernetesAttributes: { enabled: true } # pod, namespace, deployment on every signal
+
+service: { enabled: true } # traffic policy Local: a pod talks to the collector on its own node
+ports:
+  otlp: { enabled: false } # gRPC unused: our SDK uses OTLP/HTTP
+  jaeger-compact: { enabled: false }
+  jaeger-thrift: { enabled: false }
+  jaeger-grpc: { enabled: false }
+  zipkin: { enabled: false }
+
+resources: { requests: { cpu: 20m, memory: 64Mi }, limits: { memory: 192Mi } }
+
+config:
+  receivers:
+    jaeger: null
+    zipkin: null
+    prometheus: null
+    otlp:
+      protocols:
+        grpc: null
+        http: { endpoint: "0.0.0.0:4318" }
+    filelog:
+      # Only our namespaces: platform logs would cost RAM and drown the signal.
+      include:
+        - /var/log/pods/faultline_*/*/*.log
+        - /var/log/pods/faultline-data_*/*/*.log
+        - /var/log/pods/argocd_*/*/*.log
+  processors:
+    memory_limiter: { check_interval: 1s, limit_percentage: 80, spike_limit_percentage: 20 }
+    batch: { send_batch_size: 512, timeout: 2s }
+  exporters:
+    otlphttp/loki: { endpoint: http://loki.monitoring.svc.cluster.local:3100/otlp }
+    otlp/tempo:
+      endpoint: tempo.monitoring.svc.cluster.local:4317
+      tls: { insecure: true } # in-cluster; mTLS would come from a service mesh
+  service:
+    telemetry:
+      metrics: { level: none }
+    pipelines:
+      logs:
+        receivers: [filelog]
+        processors: [memory_limiter, k8sattributes, batch]
+        exporters: [otlphttp/loki]
+      traces:
+        receivers: [otlp]
+        processors: [memory_limiter, k8sattributes, batch]
+        exporters: [otlp/tempo]
+      metrics: null

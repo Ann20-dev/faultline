@@ -1,0 +1,59 @@
+# promtool unit tests for the SLO and core-promise alerts (run: make rules-test).
+# Synthetic series; one sample per minute.
+rule_files: [rules.yaml]
+evaluation_interval: 1m
+
+tests:
+  # 10% of payments fail with 5xx: 20x the 0.5% budget -> fast-burn page.
+  - interval: 1m
+    input_series:
+      - series: 'faultline_http_requests_total{route="/payments",method="POST",code="202"}'
+        values: '0+90x120'
+      - series: 'faultline_http_requests_total{route="/payments",method="POST",code="503"}'
+        values: '0+10x120'
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: SLOBurnAvailabilityPage1h
+        exp_alerts:
+          - exp_labels: { severity: page, slo: availability }
+            exp_annotations:
+              summary: "availability SLO burning 14.4x budget (1h/5m)"
+              description: "POST /payments returned 5xx; clients must retry (idempotency keeps that safe)."
+
+  # 0.1% errors: within budget -> no page.
+  - interval: 1m
+    input_series:
+      - series: 'faultline_http_requests_total{route="/payments",method="POST",code="202"}'
+        values: '0+999x120'
+      - series: 'faultline_http_requests_total{route="/payments",method="POST",code="500"}'
+        values: '0+1x120'
+    alert_rule_test:
+      - { eval_time: 70m, alertname: SLOBurnAvailabilityPage1h, exp_alerts: [] }
+      - { eval_time: 70m, alertname: SLOBurnAvailabilityPage6h, exp_alerts: [] }
+
+  # The problem was fixed 10 min ago: the 5m window clears, so the page stops
+  # even though the 1h window still contains the bad period.
+  - interval: 1m
+    input_series:
+      - series: 'faultline_http_requests_total{route="/payments",method="POST",code="202"}'
+        values: '0+90x60 5490+100x20'
+      - series: 'faultline_http_requests_total{route="/payments",method="POST",code="503"}'
+        values: '0+10x60 600+0x20'
+    alert_rule_test:
+      - { eval_time: 75m, alertname: SLOBurnAvailabilityPage1h, exp_alerts: [] }
+
+  # Zero tolerance: one broken reconciliation for over a minute pages.
+  - interval: 1m
+    input_series:
+      - series: 'faultline_core_promise_ok{pod="reconciler-0"}'
+        values: '1 1 0 0 0'
+      - series: 'faultline_reconciler_last_success_timestamp_seconds'
+        values: '0+60x4'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: CorePromiseBroken
+        exp_alerts:
+          - exp_labels: { severity: page }
+            exp_annotations:
+              summary: "Core promise violated: 0 (see reconciler /report)"
+              description: "A payment was lost, paid twice, or the ledger is out of balance."

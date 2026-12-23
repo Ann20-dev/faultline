@@ -18,6 +18,20 @@ spec:
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
           podSelector: { matchLabels: { k8s-app: kube-dns } }
       ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+{{- with .Values.telemetry.otlpEndpoint }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: allow-otlp }
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress: # traces out to the collector, nowhere else in the monitoring namespace
+    - to:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ $.Values.monitoringNamespace }} } }
+          podSelector: { matchLabels: { app.kubernetes.io/name: opentelemetry-collector } }
+      ports: [{ port: 4318 }]
+{{- end }}
 {{- range $name, $c := .Values.components }}
 ---
 apiVersion: networking.k8s.io/v1

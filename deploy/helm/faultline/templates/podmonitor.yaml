@@ -1,0 +1,19 @@
+{{- if .Values.telemetry.podMonitor }}
+# Tells the Prometheus Operator: scrape /metrics on every FaultLine pod that has
+# the scrape label. Pods (not Services) because the workers have no Service of
+# their own, and we want per-pod series (one bad replica must be visible).
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: faultline
+  labels: { app.kubernetes.io/part-of: faultline }
+spec:
+  selector:
+    matchLabels: { faultline.dev/scrape: "true" }
+  podMetricsEndpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
+      relabelings:
+        - { sourceLabels: [__meta_kubernetes_pod_label_app_kubernetes_io_name], targetLabel: component }
+{{- end }}

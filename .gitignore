@@ -24,3 +24,4 @@ htmlcov/
 gameday/reports/*.html
 gameday/out/
 .pf.pid
+.rules/
