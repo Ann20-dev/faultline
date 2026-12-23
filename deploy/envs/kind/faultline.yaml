@@ -1,4 +1,4 @@
 # Environment: local kind cluster. CI's promote job rewrites image.tag after a
 # successful build + scan on main; Argo CD deploys whatever is here.
 image:
-  tag: sha-1461c38
+  tag: sha-9953214
