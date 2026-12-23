@@ -1,5 +1,7 @@
 {{- range $name, $c := .Values.components }}
 {{- $ctx := dict "root" $ "name" $name "c" $c }}
+{{- /* A canary needs the Argo Rollouts CRDs; without them it's a plain Deployment. */}}
+{{- $canary := and $c.canary ($.Capabilities.APIVersions.Has "argoproj.io/v1alpha1/Rollout") }}
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -9,8 +11,13 @@ metadata:
 # Our code never calls the Kubernetes API: don't hand it a token it doesn't need.
 automountServiceAccountToken: false
 ---
+{{- if $canary }}
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout # a Deployment whose updates go through canary steps + analysis
+{{- else }}
 apiVersion: apps/v1
 kind: Deployment
+{{- end }}
 metadata:
   name: {{ $name }}
   labels: {{- include "faultline.labels" $ctx | nindent 4 }}
@@ -20,10 +27,30 @@ spec:
   selector:
     matchLabels: {{- include "faultline.selector" $ctx | nindent 6 }}
   strategy:
+  {{- if $canary }}
+    canary:
+      maxUnavailable: 0
+      maxSurge: 1
+      # Background analysis: from step 1 until promotion, every metric is
+      # re-measured; ONE failed metric aborts -> canary scaled to 0, stable keeps 100%.
+      analysis:
+        templates: [{ templateName: faultline-canary }]
+        startingStep: 1
+        args:
+          - name: canary-hash # only the NEW pods' metrics count
+            valueFrom: { podTemplateHashValue: Latest }
+      steps:
+        # No service mesh: traffic follows the replica ratio (the Service selects
+        # stable AND canary pods). With 2 replicas, 50% = 1 canary pod.
+        - setWeight: 50
+        - pause: { duration: {{ $.Values.canaryAnalysis.observeFor }} }
+        - setWeight: 100
+  {{- else }}
     type: RollingUpdate
     rollingUpdate:
       maxUnavailable: 0 # never go below the desired count during a deploy
       maxSurge: 1
+  {{- end }}
   template:
     metadata:
       labels:
@@ -52,6 +79,9 @@ spec:
             - { name: http, containerPort: {{ $c.port }} }
           env:
             {{- include "faultline.env" $ctx | indent 12 }}
+            {{- with index ($.Values.faults | default dict) $name }}
+            - { name: PAYMENTS_INJECT_FAULT, value: {{ . | quote }} } # chaos hook: make bad-deploy
+            {{- end }}
             {{- with $.Values.telemetry.otlpEndpoint }}
             - { name: OTEL_EXPORTER_OTLP_ENDPOINT, value: {{ . | quote }} }
             - { name: OTEL_PYTHON_EXCLUDED_URLS, value: "healthz,readyz,metrics" } # probes/scrapes aren't user work

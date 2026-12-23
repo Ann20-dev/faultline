@@ -35,6 +35,7 @@ components:
     clients: [postgres]
     public: true
     nodePort: 30081
+    canary: true # Argo Rollouts canary (templates/analysis.yaml decides promote/abort)
   payments-relay:
     image: payments-api
     command: [python, -m, payments_api.relay]
@@ -107,3 +108,13 @@ slos:
       sum(rate(faultline_payment_completion_seconds_count[$w]))
       - sum(rate(faultline_payment_completion_seconds_bucket{le="30"}[$w]))
     total: sum(rate(faultline_payment_completion_seconds_count[$w]))
+
+# Canary analysis for components with `canary: true` (Argo Rollouts).
+canaryAnalysis:
+  prometheus: http://prometheus.monitoring.svc.cluster.local:9090 # per env
+  observeFor: 2m # how long the canary takes real traffic before promotion
+  maxErrorRate: 0.05 # canary 5xx ratio on POST /payments
+  maxP99Seconds: 0.3 # canary p99 latency on POST /payments (the latency SLO)
+
+# Chaos hook (make bad-deploy): component -> errors | latency | ledger. Empty in Git.
+faults: {}

@@ -75,3 +75,22 @@ async def test_invalid_amount_is_rejected_before_touching_db(client, db):
     )
     assert r.status_code == 422
     assert await counts(db) == (0, 0)
+
+
+async def test_ledger_fault_skews_only_the_event_not_the_payment(db):
+    pool = db
+    """The chaos hook behind `make bad-deploy ledger` is what we claim it is."""
+    import json
+
+    from payments_api.models import PaymentRequest
+    from payments_api.payments import accept_payment
+
+    req = PaymentRequest(payer="wallet:a", payee="wallet:b", amount_minor=500, currency="KES")
+    status, body, _ = await accept_payment(pool, "skew-key-0001", req, ledger_skew=1)
+    assert status == 202 and body["amount_minor"] == 500
+    payload = await pool.fetchval(
+        "SELECT payload FROM outbox WHERE aggregate_id = $1", uuid.UUID(body["payment_id"])
+    )
+    assert json.loads(payload)["amount_minor"] == 501
+    assert await pool.fetchval("SELECT amount_minor FROM payments WHERE idempotency_key = $1",
+                               "skew-key-0001") == 500  # fmt: skip

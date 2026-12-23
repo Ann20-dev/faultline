@@ -1,0 +1,55 @@
+{{- if .Capabilities.APIVersions.Has "argoproj.io/v1alpha1/AnalysisTemplate" }}
+{{- $a := .Values.canaryAnalysis }}
+# What "the new version is healthy" means, as Prometheus queries. Each metric is
+# measured every 20s while the canary runs; failureLimit 1 = two bad readings
+# (one could be noise) abort the rollout.
+#
+# Every query ends in `or vector(0)`: no traffic yet means "no evidence of a
+# problem", not an error. (Known limit: a canary that gets NO traffic passes.
+# Production adds synthetic traffic or a minimum-request-count check.)
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: faultline-canary
+  labels: { app.kubernetes.io/part-of: faultline }
+spec:
+  args:
+    - name: canary-hash
+  metrics:
+    - name: error-rate
+      interval: 20s
+      failureLimit: 1
+      successCondition: result[0] <= {{ $a.maxErrorRate }}
+      provider:
+        prometheus:
+          address: {{ $a.prometheus }}
+          query: |
+            (
+              (sum(rate(faultline_http_requests_total{component="payments-api",revision="{{`{{args.canary-hash}}`}}",route="/payments",code=~"5.."}[1m])) or vector(0))
+              / (sum(rate(faultline_http_requests_total{component="payments-api",revision="{{`{{args.canary-hash}}`}}",route="/payments"}[1m])) > 0)
+            ) or vector(0)
+    - name: p99-latency
+      interval: 20s
+      failureLimit: 1
+      successCondition: result[0] <= {{ $a.maxP99Seconds }}
+      provider:
+        prometheus:
+          address: {{ $a.prometheus }}
+          query: |
+            (histogram_quantile(0.99, sum by (le) (rate(faultline_http_request_duration_seconds_bucket{component="payments-api",revision="{{`{{args.canary-hash}}`}}",route="/payments",method="POST"}[1m]))) > -1) or vector(0)
+    - name: ledger-mismatch
+      # The core promise is checked by the reconciler across ALL payments (it can't
+      # tell which version handled one), so this asks: did NEW issues appear since
+      # just before the canary? An old, already-open incident doesn't block every
+      # future deploy; fresh damage aborts. A ledger that doesn't sum to 0 always fails.
+      interval: 20s
+      failureLimit: 1
+      successCondition: result[0] <= 0
+      provider:
+        prometheus:
+          address: {{ $a.prometheus }}
+          query: |
+            (sum(faultline_reconciler_issues) - (sum(faultline_reconciler_issues offset 10m) or vector(0)))
+            + (max(abs(faultline_ledger_total_minor)) or vector(0))
+            + (max(faultline_ledger_unbalanced_transactions) or vector(0))
+{{- end }}

@@ -64,6 +64,9 @@ config:
               - { source_labels: [__meta_kubernetes_pod_container_port_name], regex: http, action: keep }
               - { source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name], target_label: component }
               - { source_labels: [__meta_kubernetes_pod_name], target_label: pod }
+              # Argo Rollouts' hash of the pod template = "which version". Canary
+              # analysis filters on it to judge ONLY the new pods.
+              - { source_labels: [__meta_kubernetes_pod_label_rollouts_pod_template_hash], target_label: revision }
           - job_name: cnpg
             scrape_interval: 30s
             kubernetes_sd_configs:

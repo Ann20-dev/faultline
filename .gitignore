@@ -25,3 +25,5 @@ gameday/reports/*.html
 gameday/out/
 .pf.pid
 .rules/
+.drills/
+load-summary.json

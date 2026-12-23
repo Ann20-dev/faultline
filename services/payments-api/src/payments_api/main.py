@@ -1,3 +1,5 @@
+import asyncio
+import random
 import uuid
 from contextlib import asynccontextmanager
 from typing import Annotated, Literal
@@ -96,8 +98,13 @@ async def create_payment(
     request: Request,
     idempotency_key: Annotated[str, Header(min_length=8, max_length=128)],
 ):
+    fault = request.app.state.settings.inject_fault
+    if fault == "errors" and random.random() < 0.3:  # noqa: S311 (chaos, not crypto)
+        return JSONResponse({"error": "injected fault"}, status_code=503)
+    if fault == "latency":
+        await asyncio.sleep(0.6)
     status_code, payload, replayed = await accept_payment(
-        request.app.state.pool, idempotency_key, body
+        request.app.state.pool, idempotency_key, body, ledger_skew=1 if fault == "ledger" else 0
     )
     headers = {"Idempotent-Replayed": "true"} if replayed else {}
     return JSONResponse(payload, status_code=status_code, headers=headers)

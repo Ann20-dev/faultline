@@ -6,6 +6,10 @@ image:
 # Laptop budget (6.8 GiB host): one replica each. HA behaviour (2 replicas,
 # PDBs, zero-downtime rollout) was proven in Phase 3; the chart default stays 2.
 components:
-  payments-api: {replicas: 1}
+  payments-api: {replicas: 2} # 2 so a canary can be 1 of 2 (50%)
   payments-processor: {replicas: 1}
   ledger-worker: {replicas: 1}
+
+# The host Prometheus (make mon-up), reached from the Rollouts controller in kind.
+canaryAnalysis:
+  prometheus: http://172.19.0.1:9091

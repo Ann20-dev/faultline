@@ -47,8 +47,9 @@ def payment_body(payment_id: uuid.UUID, req: PaymentRequest, status: str = "ACCE
 
 
 async def accept_payment(
-    pool: asyncpg.Pool, key: str, req: PaymentRequest
+    pool: asyncpg.Pool, key: str, req: PaymentRequest, *, ledger_skew: int = 0
 ) -> tuple[int, dict, bool]:
+    """ledger_skew: chaos hook only (Settings.inject_fault == "ledger"); normally 0."""
     payment_id = uuid.uuid4()
     request_hash = req.fingerprint()
 
@@ -76,7 +77,8 @@ async def accept_payment(
                 # 2. We won. Write the event in the SAME transaction: both rows
                 #    commit together or neither does. That is the outbox pattern.
                 body = payment_body(payment_id, req)
-                await add_event(conn, payment_id, SUBJECT_ACCEPTED, body)
+                event = {**body, "amount_minor": req.amount_minor + ledger_skew}
+                await add_event(conn, payment_id, SUBJECT_ACCEPTED, event)
                 return 202, body, False  # leaving the block commits
 
         # 3. Someone else owns this key. Their row is committed (we waited for it).

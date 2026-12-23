@@ -8,7 +8,7 @@ LOAD_ENV := set -a && . ./.env && set +a
 
 APPS := payments-api payments-relay payments-processor ledger-worker ledger-relay provider-sim reconciler
 
-.PHONY: help tools hooks env build up infra down reset logs test demo kind-up kind-down kind-demo argocd-password netpol-test lint fmt rules-test mon-up mon-down mon-rules
+.PHONY: help tools hooks env build up infra down reset logs test demo kind-up kind-down kind-demo argocd-password netpol-test lint fmt rules-test mon-up mon-down mon-rules bad-deploy
 
 help: ## Show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -106,3 +106,7 @@ mon-up: env mon-rules ## Start Prometheus/Alertmanager/Grafana/Loki/Tempo on the
 
 mon-down: ## Stop the host monitoring stack (data volumes kept; add -v to wipe)
 	@$(MON) down
+
+FAULT ?= errors
+bad-deploy: ## Ship a bad payments-api via Git; the canary must abort it (FAULT=errors|latency|ledger)
+	@PATH="$(dir $(UV)):$$PATH" ./scripts/bad-deploy.sh $(FAULT)
