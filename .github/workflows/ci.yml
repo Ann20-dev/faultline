@@ -12,6 +12,9 @@ on:
   pull_request:
   push:
     branches: [main]
+    # A deploy-config or docs change ships no new code: Argo CD applies it
+    # straight from Git, so rebuilding every image would only waste minutes.
+    paths-ignore: ["deploy/envs/**", "docs/**", "**.md"]
 
 permissions:
   contents: read
