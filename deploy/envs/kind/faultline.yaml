@@ -13,7 +13,3 @@ components:
 # The host Prometheus (make mon-up), reached from the Rollouts controller in kind.
 canaryAnalysis:
   prometheus: http://172.19.0.1:9091
-
-# DRILL (make bad-deploy): reverted automatically.
-faults:
-  payments-api: latency
