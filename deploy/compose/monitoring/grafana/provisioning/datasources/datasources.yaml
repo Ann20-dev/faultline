@@ -1,0 +1,17 @@
+apiVersion: 1
+datasources:
+  - { name: Prometheus, uid: prometheus, type: prometheus, url: "http://prometheus:9090", isDefault: true }
+  - name: Loki
+    uid: loki
+    type: loki
+    url: http://loki:3100
+    jsonData:
+      derivedFields: # a trace_id on a log line becomes a link to the trace
+        - { name: trace_id, matcherType: label, matcherRegex: trace_id, datasourceUid: tempo, url: "$${__value.raw}" }
+  - name: Tempo
+    uid: tempo
+    type: tempo
+    url: http://tempo:3200
+    jsonData:
+      tracesToLogsV2: { datasourceUid: loki, filterByTraceID: true, spanStartTimeShift: "-2m", spanEndTimeShift: "2m" }
+      nodeGraph: { enabled: true }

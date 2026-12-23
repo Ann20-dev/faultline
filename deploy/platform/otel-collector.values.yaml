@@ -1,55 +1,98 @@
-# One OpenTelemetry Collector per node (DaemonSet), the single pipe for:
-#   logs:   tails /var/log/pods on its node -> adds k8s metadata -> Loki (OTLP)
-#   traces: apps send OTLP/HTTP here        -> adds k8s metadata -> Tempo
-# Apps only know "send OTLP to the collector": swapping Tempo for X-Ray or a
-# vendor later is a collector config change, not an app change.
+# The ONE observability component inside the cluster: an OpenTelemetry
+# Collector per node (DaemonSet). It gathers all three signals and pushes them
+# to the backends (on the host locally, managed services on AWS):
+#   metrics: scrapes /metrics of FaultLine + CNPG pods ON ITS NODE -> remote write
+#   logs:    tails /var/log/pods on its node                       -> Loki (OTLP)
+#   traces:  apps send OTLP/HTTP to it                             -> Tempo (OTLP)
+# Apps only know "send to the collector": swapping a backend (e.g. Amazon
+# Managed Prometheus, X-Ray) is a collector change, never an app change.
 mode: daemonset
 fullnameOverride: otel-collector
 image:
-  repository: otel/opentelemetry-collector-k8s # the distribution built for Kubernetes
-command: { name: otelcol-k8s }
+  repository: otel/opentelemetry-collector-contrib # has the prometheus receiver + remote write
+command: { name: otelcol-contrib }
 
 presets:
   logsCollection: { enabled: true, includeCollectorLogs: false }
-  kubernetesAttributes: { enabled: true } # pod, namespace, deployment on every signal
+  kubernetesAttributes: { enabled: true } # also grants pods list/watch, used by scraping
 
-service: { enabled: true } # traffic policy Local: a pod talks to the collector on its own node
+# (K8S_NODE_NAME and GOMEMLIMIT, from the memory limit, are set by the chart.)
+
+# "monitoring-host" = where the backends live. Per environment (kind: the
+# docker network gateway, set in deploy/envs/kind/otel-collector.yaml).
+hostAliases: []
+
+service: { enabled: true } # traffic policy Local: pods talk to the collector on their node
 ports:
-  otlp: { enabled: false } # gRPC unused: our SDK uses OTLP/HTTP
+  otlp: { enabled: false }
   jaeger-compact: { enabled: false }
   jaeger-thrift: { enabled: false }
   jaeger-grpc: { enabled: false }
   zipkin: { enabled: false }
 
-resources: { requests: { cpu: 20m, memory: 64Mi }, limits: { memory: 192Mi } }
+resources: { requests: { cpu: 20m, memory: 96Mi }, limits: { memory: 200Mi } }
 
 config:
   receivers:
     jaeger: null
     zipkin: null
-    prometheus: null
     otlp:
       protocols:
         grpc: null
         http: { endpoint: "0.0.0.0:4318" }
     filelog:
-      # Only our namespaces: platform logs would cost RAM and drown the signal.
-      include:
+      include: # our namespaces only: platform logs would drown the signal (and cost RAM)
         - /var/log/pods/faultline_*/*/*.log
         - /var/log/pods/faultline-data_*/*/*.log
-        - /var/log/pods/argocd_*/*/*.log
+      operators:
+        - type: container # CRI log format -> body + k8s resource attributes
+        - type: json_parser # our apps log JSON: fields become attributes (trace_id, event...)
+          if: 'body matches "^\\{"'
+          parse_to: attributes
+          on_error: send_quiet
+    prometheus:
+      config:
+        scrape_configs:
+          - job_name: faultline
+            scrape_interval: 15s
+            kubernetes_sd_configs:
+              - role: pod
+                namespaces: { names: [faultline] }
+                selectors: [{ role: pod, field: "spec.nodeName=${env:K8S_NODE_NAME}" }]
+            relabel_configs:
+              - { source_labels: [__meta_kubernetes_pod_label_faultline_dev_scrape], regex: "true", action: keep }
+              - { source_labels: [__meta_kubernetes_pod_container_port_name], regex: http, action: keep }
+              - { source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name], target_label: component }
+              - { source_labels: [__meta_kubernetes_pod_name], target_label: pod }
+          - job_name: cnpg
+            scrape_interval: 30s
+            kubernetes_sd_configs:
+              - role: pod
+                namespaces: { names: [faultline-data] }
+                selectors: [{ role: pod, field: "spec.nodeName=${env:K8S_NODE_NAME}" }]
+            relabel_configs:
+              - { source_labels: [__meta_kubernetes_pod_label_cnpg_io_cluster], regex: ".+", action: keep }
+              - { source_labels: [__meta_kubernetes_pod_container_port_name], regex: metrics, action: keep }
+              - { source_labels: [__meta_kubernetes_pod_name], target_label: pod }
+              - { source_labels: [__meta_kubernetes_pod_label_cnpg_io_instanceRole], target_label: role }
   processors:
     memory_limiter: { check_interval: 1s, limit_percentage: 80, spike_limit_percentage: 20 }
     batch: { send_batch_size: 512, timeout: 2s }
   exporters:
-    otlphttp/loki: { endpoint: http://loki.monitoring.svc.cluster.local:3100/otlp }
-    otlp/tempo:
-      endpoint: tempo.monitoring.svc.cluster.local:4317
-      tls: { insecure: true } # in-cluster; mTLS would come from a service mesh
+    prometheusremotewrite:
+      endpoint: http://monitoring-host:9091/api/v1/write
+      resource_to_telemetry_conversion: { enabled: false } # keep series labels as scraped
+      target_info: { enabled: false }
+    otlphttp/loki: { endpoint: http://monitoring-host:3100/otlp }
+    otlphttp/tempo: { endpoint: http://monitoring-host:4318 }
   service:
     telemetry:
       metrics: { level: none }
     pipelines:
+      metrics:
+        receivers: [prometheus]
+        processors: [memory_limiter, batch]
+        exporters: [prometheusremotewrite]
       logs:
         receivers: [filelog]
         processors: [memory_limiter, k8sattributes, batch]
@@ -57,5 +100,4 @@ config:
       traces:
         receivers: [otlp]
         processors: [memory_limiter, k8sattributes, batch]
-        exporters: [otlp/tempo]
-      metrics: null
+        exporters: [otlphttp/tempo]

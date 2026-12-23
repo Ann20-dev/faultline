@@ -8,7 +8,7 @@ LOAD_ENV := set -a && . ./.env && set +a
 
 APPS := payments-api payments-relay payments-processor ledger-worker ledger-relay provider-sim reconciler
 
-.PHONY: help tools hooks env build up infra down reset logs test demo kind-up kind-down kind-demo argocd-password netpol-test lint fmt rules-test grafana-password
+.PHONY: help tools hooks env build up infra down reset logs test demo kind-up kind-down kind-demo argocd-password netpol-test lint fmt rules-test mon-up mon-down mon-rules
 
 help: ## Show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -86,9 +86,23 @@ fmt: ## Auto-format
 
 PROMTOOL := docker run --rm -u $$(id -u) -v $(CURDIR)/.rules:/w:ro --entrypoint promtool quay.io/prometheus/prometheus:v3.9.1
 
-rules-test: ## Render the SLO/alert rules from the chart, then lint + unit-test them
-	@mkdir -p .rules && helm template x deploy/helm/faultline -s templates/slo-rules.yaml \
-	  | uv run --no-project --with pyyaml python -c "import sys,yaml; d=yaml.safe_load(sys.stdin); yaml.safe_dump({'groups': d['spec']['groups']}, sys.stdout)" > .rules/rules.yaml
+rules-test: mon-rules ## Lint + unit-test the SLO/alert rules rendered from the chart
 	@cp tests/prometheus/slo_test.yaml .rules/ && chmod -R a+r .rules
 	@$(PROMTOOL) check rules /w/rules.yaml
 	@$(PROMTOOL) test rules /w/slo_test.yaml
+
+KIND_GW = $$(docker network inspect kind -f '{{range .IPAM.Config}}{{.Gateway}} {{end}}' | tr ' ' '\n' | grep -m1 '\.')
+MON = $(LOAD_ENV) && KIND_GW=$(KIND_GW) docker compose -f deploy/compose/monitoring.yaml
+
+mon-rules: ## Render SLO/alert rules from the chart for the host Prometheus
+	@mkdir -p .rules && helm template x deploy/helm/faultline -s templates/slo-rules.yaml --api-versions monitoring.coreos.com/v1 \
+	  | uv run --no-project --with pyyaml python -c "import sys,yaml; d=yaml.safe_load(sys.stdin); yaml.safe_dump({'groups': d['spec']['groups']}, sys.stdout)" > .rules/rules.yaml
+	@chmod -R a+r .rules
+
+mon-up: env mon-rules ## Start Prometheus/Alertmanager/Grafana/Loki/Tempo on the host (for kind)
+	@$(MON) up -d --wait
+	@curl -sf -X POST http://127.0.0.1:9091/-/reload >/dev/null || true
+	@echo "Grafana http://127.0.0.1:3000 (admin / GRAFANA_ADMIN_PASSWORD in .env)  Prometheus :9091  Alertmanager :9093"
+
+mon-down: ## Stop the host monitoring stack (data volumes kept; add -v to wipe)
+	@$(MON) down

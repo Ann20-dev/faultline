@@ -1,0 +1,80 @@
+# Observability backends, on the HOST instead of in kind (the laptop's RAM can't
+# hold both; see docs/adr/0008). Inside kind runs only one OpenTelemetry
+# Collector, which pushes metrics, logs and traces here.
+#
+# Two kinds of port:
+#   127.0.0.1:*      UIs/APIs for you (Grafana :3000, Prometheus :9091, ...)
+#   ${KIND_GW}:*     receivers for the collector in kind. KIND_GW is the kind
+#                    network's gateway (the host, as seen from kind): reachable
+#                    from kind's containers, NOT from your LAN.
+# Start with `make mon-up` (it sets KIND_GW and renders the alert rules).
+name: faultline-mon
+
+x-small: &small
+  restart: unless-stopped
+  security_opt: [no-new-privileges:true]
+  read_only: true
+
+services:
+  prometheus:
+    <<: *small
+    image: prom/prometheus:v3.17.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=24h
+      - --web.enable-remote-write-receiver # the collector PUSHES metrics (remote write)
+      - --web.enable-lifecycle # POST /-/reload after re-rendering rules
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../../.rules:/etc/prometheus/rules:ro # rendered from the Helm chart
+      - prometheus:/prometheus
+    ports: ["127.0.0.1:9091:9090", "${KIND_GW:?run make mon-up}:9091:9090"]
+    mem_limit: 320m
+
+  alertmanager:
+    <<: *small
+    image: prom/alertmanager:v0.35.1
+    command: [--config.file=/etc/alertmanager/alertmanager.yml, --storage.path=/alertmanager]
+    volumes:
+      - ./monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager:/alertmanager
+    ports: ["127.0.0.1:9093:9093"]
+    mem_limit: 64m
+
+  loki:
+    <<: *small
+    image: grafana/loki:3.6.24
+    command: [-config.file=/etc/loki/loki.yaml]
+    volumes: [./monitoring/loki.yaml:/etc/loki/loki.yaml:ro, loki:/loki]
+    ports: ["127.0.0.1:3100:3100", "${KIND_GW:?}:3100:3100"]
+    environment: [GOMEMLIMIT=230MiB]
+    mem_limit: 256m
+
+  tempo:
+    <<: *small
+    image: grafana/tempo:2.9.0
+    command: [-config.file=/etc/tempo/tempo.yaml]
+    volumes: [./monitoring/tempo.yaml:/etc/tempo/tempo.yaml:ro, tempo:/var/tempo]
+    ports: ["127.0.0.1:3200:3200", "${KIND_GW:?}:4318:4318"]
+    environment: [GOMEMLIMIT=180MiB]
+    mem_limit: 200m
+
+  grafana:
+    <<: *small
+    image: grafana/grafana:13.4.1
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?run make env}
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_PATHS_DATA: /var/lib/grafana
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana:/var/lib/grafana
+    tmpfs: [/tmp]
+    ports: ["127.0.0.1:3000:3000"]
+    mem_limit: 320m
+
+volumes: { prometheus: {}, alertmanager: {}, loki: {}, tempo: {}, grafana: {} }

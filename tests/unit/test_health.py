@@ -52,3 +52,25 @@ async def test_stalled_loop_fails_liveness():
         assert (await get(port, "/healthz")).status_code == 503  # => restart the pod
     finally:
         server.close()
+
+
+def test_trace_id_is_added_to_json_logs():
+    import json
+    import logging
+
+    from opentelemetry.sdk.trace import TracerProvider
+
+    from faultline_common.telemetry import TraceIdFilter
+
+    tracer = TracerProvider().get_tracer("t")
+    f = TraceIdFilter()
+    with tracer.start_as_current_span("s") as span:
+        rec = logging.LogRecord("x", logging.INFO, "", 0, json.dumps({"event": "e"}), None, None)
+        f.filter(rec)
+        plain = logging.LogRecord("x", logging.INFO, "", 0, "not json", None, None)
+        f.filter(plain)
+    assert json.loads(rec.msg) == {
+        "event": "e",
+        "trace_id": f"{span.get_span_context().trace_id:032x}",
+    }
+    assert plain.msg == "not json"

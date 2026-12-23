@@ -1,0 +1,11 @@
+# Locally, alerts are viewed in the UI (:9093). In production: severity=page ->
+# PagerDuty/Opsgenie (wakes someone), severity=ticket -> a queue (next workday).
+route:
+  receiver: "null"
+  group_by: [alertname, slo]
+  group_wait: 30s
+  repeat_interval: 4h
+  routes:
+    - { matchers: ['severity = "page"'], receiver: "null" }
+receivers:
+  - name: "null"

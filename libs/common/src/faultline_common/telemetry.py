@@ -10,6 +10,7 @@ W3C trace context (the `traceparent` header) the whole way:
 Tracing is OFF unless OTEL_EXPORTER_OTLP_ENDPOINT is set (tests, compose).
 """
 
+import logging
 import os
 
 from opentelemetry import context, propagate, trace
@@ -34,7 +35,23 @@ def setup(service_name: str) -> bool:
     trace.set_tracer_provider(provider)
     AsyncPGInstrumentor().instrument()  # a span per SQL statement
     HTTPXClientInstrumentor().instrument()  # outgoing HTTP + traceparent header
+    for handler in logging.getLogger().handlers:
+        handler.addFilter(TraceIdFilter())
     return True
+
+
+class TraceIdFilter(logging.Filter):
+    """Adds "trace_id" to our JSON log lines, so a log line links to its trace
+    (and a trace to its logs) in Grafana. Non-JSON lines are left alone."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        ctx = trace.get_current_span().get_span_context()
+        msg = record.msg
+        if ctx.is_valid and isinstance(msg, str) and msg.startswith("{") and msg.endswith("}"):
+            record.msg = f'{msg[:-1]}, "trace_id": "{ctx.trace_id:032x}"}}'
+            if msg == "{}":
+                record.msg = f'{{"trace_id": "{ctx.trace_id:032x}"}}'
+        return True
 
 
 def inject() -> dict[str, str]:

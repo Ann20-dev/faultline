@@ -1,0 +1,9 @@
+# Metrics arrive by remote write from the collector in kind (job="faultline"
+# for the apps, job="cnpg" for Postgres). Prometheus only scrapes itself here.
+global: { scrape_interval: 15s, evaluation_interval: 15s }
+rule_files: [/etc/prometheus/rules/rules.yaml] # SLOs + alerts, rendered from the chart
+alerting:
+  alertmanagers: [{ static_configs: [{ targets: [alertmanager:9093] }] }]
+scrape_configs:
+  - job_name: prometheus
+    static_configs: [{ targets: [localhost:9090] }]

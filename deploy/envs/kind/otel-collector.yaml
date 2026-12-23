@@ -1,0 +1,5 @@
+# kind: the backends run in Docker Compose on the host (make mon-up). From
+# inside kind the host is the kind docker network's gateway. If yours differs:
+#   docker network inspect kind -f '{{range .IPAM.Config}}{{.Gateway}} {{end}}'
+hostAliases:
+  - { ip: 172.19.0.1, hostnames: [monitoring-host] }
