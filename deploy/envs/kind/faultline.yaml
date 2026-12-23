@@ -1,7 +1,7 @@
 # Environment: local kind cluster. CI's promote job rewrites image.tag after a
 # successful build + scan on main; Argo CD deploys whatever is here.
 image:
-  tag: sha-0296e2f
+  tag: sha-e7c15c8
 
 # Laptop budget (6.8 GiB host): one replica each. HA behaviour (2 replicas,
 # PDBs, zero-downtime rollout) was proven in Phase 3; the chart default stays 2.
