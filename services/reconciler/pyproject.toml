@@ -5,7 +5,7 @@ requires-python = ">=3.13,<3.14"
 dependencies = [
   "faultline-common",
   "asyncpg>=0.30",
-  "fastapi>=0.115",
+  "fastapi>=0.168.5",
   "uvicorn[standard]>=0.34",
   "httpx>=0.28",
   "prometheus-client>=0.21",
